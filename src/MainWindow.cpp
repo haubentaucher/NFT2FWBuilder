@@ -199,7 +199,7 @@ void MainWindow::exportFwb()
     if (fn.isEmpty())
         return;
     FwbExporter ex;
-    QString xml = ex.export(m_model);
+    QString xml = ex.exportFwb(m_model);
     QFile f(fn);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
         QMessageBox::warning(this, tr("Error"), tr("Cannot write %1").arg(fn));

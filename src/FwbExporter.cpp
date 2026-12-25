@@ -32,13 +32,13 @@ QString FwbExporter::cidrToNetmask(const QString &a, QString &bareAddr) const
         return QString();
     }
     bareAddr = m.captured(1);
-    int bits = m.hasCaptured(4) ? m.captured(4).toInt() : 32;
+    int bits = (m.capturedStart(4) >= 0) ? m.captured(4).toInt() : 32;
     quint32 mask = (bits == 0) ? 0u : (0xFFFFFFFFu << (32 - bits));
     return QString("%1.%2.%3.%4").arg((mask >> 24) & 255).arg((mask >> 16) & 255)
            .arg((mask >> 8) & 255).arg(mask & 255);
 }
 
-QString FwbExporter::export(const Model &model, const QString &fwNameOverride)
+QString FwbExporter::exportFwb(const Model &model, const QString &fwNameOverride)
 {
     // Build a local copy so object creation during export does not disturb GUI
     Model &m = const_cast<Model &>(model);
@@ -154,6 +154,7 @@ QString FwbExporter::srcOrDstRefs(const Model &m, const QStringList &items,
     if (items.isEmpty())
         return QString("<ObjectRef ref=\"sysid0\"/>\n");
     Q_UNUSED(any)
+    Q_UNUSED(neg)
     QString s;
     for (const QString &a : items) {
         QString bare, mask;

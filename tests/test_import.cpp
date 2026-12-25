@@ -77,7 +77,7 @@ int main(int argc, char **argv)
 
     // export produces well-formed output
     FwbExporter ex;
-    QString xml = ex.export(m);
+    QString xml = ex.exportFwb(m);
     check(xml.contains("<FWObjectDatabase"), "export has FWObjectDatabase root");
     check(xml.contains("platform=\"nftables\""), "firewall platform nftables");
     check(xml.contains("name=\"Mangle\""), "mangle ruleset exported");

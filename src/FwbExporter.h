@@ -14,7 +14,7 @@ class FwbExporter
 {
 public:
     // Returns the complete .fwb document text.
-    QString export(const Model &model, const QString &fwNameOverride = QString());
+    QString exportFwb(const Model &model, const QString &fwNameOverride = QString());
 
 private:
     QString esc(const QString &s) const;

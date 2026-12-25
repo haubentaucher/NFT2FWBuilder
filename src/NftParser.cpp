@@ -5,8 +5,6 @@
  */
 #include "NftParser.h"
 
-#include <QRegularExpression>
-
 static QStringList splitTokens(const QString &s)
 {
     QStringList out;
@@ -42,13 +40,6 @@ static QString extractComment(QStringList &tokens)
         }
     }
     return QString();
-}
-
-static bool isIpLiteral(const QString &t)
-{
-    static QRegularExpression re(
-        "^[0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?$");
-    return re.match(t).hasMatch();
 }
 
 // parse "{ 192.0.2.1, 192.0.2.2 }" or single item; returns list
