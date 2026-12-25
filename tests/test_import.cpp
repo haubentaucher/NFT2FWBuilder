@@ -82,6 +82,20 @@ int main(int argc, char **argv)
     check(lo, "interface lo detected");
     check(eth1, "interface eth1 detected");
 
+    // log-only rules must be merged with the following bare verdict rule
+    {
+        bool merged = false, noVerdictLeft = false;
+        for (const NftRule &r : m.rules) {
+            if (r.chain == "RULE_42" && r.action == "accept" && r.log)
+                merged = true;
+            for (const QString &u : r.unknownTokens)
+                if (u.contains("no verdict"))
+                    noVerdictLeft = true;
+        }
+        check(merged, "log line merged with following accept rule");
+        check(!noVerdictLeft, "no 'no verdict' warnings left after merge");
+    }
+
     // export produces well-formed output
     FwbExporter ex;
     QString xml = ex.exportFwb(m);

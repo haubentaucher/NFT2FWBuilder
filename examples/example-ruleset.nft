@@ -22,6 +22,10 @@ table inet filter {
     chain MAILCHAIN {
         ip daddr 212.82.101.24 accept
     }
+    chain RULE_42 {
+        counter packets 0 bytes 0 log prefix "[nftables] RULE 42 ACCEPT " level info
+        counter packets 0 bytes 0 accept
+    }
     chain output {
         accept
     }

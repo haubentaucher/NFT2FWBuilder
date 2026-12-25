@@ -154,6 +154,33 @@ int NftParser::parse(const QString &text, Model &model, QStringList &errors)
 
         errors << QString("Ignored line: %1").arg(raw.left(120));
     }
+    // Merge "log-only" rules with the bare verdict rule that follows in the
+    // same chain. fwbuilder's own nftables compiler emits branch chains as
+    //      counter ... log prefix "RULE 10 ACCEPT" level info
+    //      counter ... accept
+    // which is ONE fwbuilder rule with logging enabled, not two rules.
+    static const QString noVerdict = "no verdict (assumed drop)";
+    for (int i = 0; i + 1 < model.rules.size(); ++i) {
+        NftRule &a = model.rules[i];
+        const NftRule &b = model.rules[i + 1];
+        bool aLogOnly = a.unknownTokens.contains(noVerdict);
+        bool bBareVerdict = (b.action == "accept" || b.action == "drop") &&
+                            b.srcAddrs.isEmpty() && b.dstAddrs.isEmpty() &&
+                            b.proto.isEmpty() && b.dports.isEmpty() &&
+                            b.sports.isEmpty() && b.iifname.isEmpty() &&
+                            b.oifname.isEmpty() && b.markMatch < 0 &&
+                            b.markSet < 0 && !b.log && b.jumpTarget.isEmpty();
+        if (aLogOnly && a.table == b.table && a.chain == b.chain && bBareVerdict) {
+            a.action = b.action;
+            a.log = true;
+            a.unknownTokens.removeAll(noVerdict);
+            if (a.comment.isEmpty())
+                a.comment = b.comment;
+            model.rules.removeAt(i + 1);
+            --rules;
+        }
+    }
+
     return rules;
 }
 
