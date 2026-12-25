@@ -45,6 +45,15 @@ QString FwbExporter::exportFwb(const Model &model, const QString &fwNameOverride
     if (!fwNameOverride.isEmpty())
         m.fwName = fwNameOverride;
 
+    // Pre-pass: run the rule serialization once into scratch so that all
+    // objects referenced by rules are created BEFORE the object groups are
+    // written. Otherwise the .fwb would contain dangling references and
+    // fwbuilder refuses to open the file.
+    {
+        QString scratch;
+        writeFirewall(scratch, m);
+    }
+
     QString out;
     out += "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
     out += "<!DOCTYPE FWObjectDatabase>\n";
@@ -100,9 +109,27 @@ void FwbExporter::writeObjects(QString &out, const Model &m) const
     for (const FwObject &o : m.objects) {
         if (o.type != FwObject::IPv4 && o.type != FwObject::Network)
             continue;
+        // unresolved placeholders keep an invalid marker in o.address;
+        // never write that into the XML
+        QString addr = o.address;
+        QString cmt = o.hint;
+        if (addr.startsWith("set:")) {
+            addr = "0.0.0.0";
+            cmt = QString("UNRESOLVED nft set '%1' - complete this object!").arg(o.name);
+        }
         out += QString("        <IPv4 id=\"%1\" name=\"%2\" comment=\"%3\" ro=\"False\" "
                        "address=\"%4\" netmask=\"%5\"/>\n")
-                   .arg(o.id, esc(o.name), esc(o.hint), o.address, o.netmask);
+                   .arg(o.id, esc(o.name), esc(cmt), addr,
+                        o.netmask.isEmpty() ? "255.255.255.255" : o.netmask);
+    }
+    out += "      </ObjectGroup>\n";
+    out += "      <ObjectGroup id=\"user-obj-0005\" name=\"Address Ranges\" comment=\"\" ro=\"False\">\n";
+    for (const FwObject &o : m.objects) {
+        if (o.type != FwObject::Range)
+            continue;
+        out += QString("        <AddressRange id=\"%1\" name=\"%2\" comment=\"\" "
+                       "ro=\"False\" start_address=\"%3\" end_address=\"%4\"/>\n")
+                   .arg(o.id, esc(o.name), o.rangeStart, o.rangeEnd);
     }
     out += "      </ObjectGroup>\n";
     out += "    </ObjectGroup>\n";
@@ -145,6 +172,7 @@ const char *FwbExporter::actionToFwb(const QString &a)
     if (a == "accept") return "Accept";
     if (a == "drop") return "Deny";
     if (a == "reject") return "Reject";
+    if (a == "jump") return "Branch";
     return "Continue";
 }
 
@@ -160,6 +188,20 @@ QString FwbExporter::srcOrDstRefs(const Model &m, const QStringList &items,
         QString bare, mask;
         if (a == "0.0.0.0/0" || a == "any") {
             s += "          <ObjectRef ref=\"sysid0\"/>\n";
+            continue;
+        }
+        // address range "192.0.2.100-192.0.2.200" -> fwbuilder AddressRange
+        static QRegularExpression rangeRe(
+            "^([0-9]{1,3}(\\.[0-9]{1,3}){3})-([0-9]{1,3}(\\.[0-9]{1,3}){3})$");
+        auto rm = rangeRe.match(a);
+        if (rm.hasMatch()) {
+            const_cast<Model &>(m).findOrCreateRange(rm.captured(1), rm.captured(3));
+            for (const FwObject &o : m.objects)
+                if (o.type == FwObject::Range && o.rangeStart == rm.captured(1) &&
+                    o.rangeEnd == rm.captured(3)) {
+                    s += QString("          <ObjectRef ref=\"%1\"/>\n").arg(o.id);
+                    break;
+                }
             continue;
         }
         mask = cidrToNetmask(a, bare);
@@ -342,10 +384,16 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
                        "top_rule_set=\"%4\">\n")
                    .arg(table).arg(rsNo).arg(esc(rs.name))
                    .arg((topRuleSet && rs.name == rsName) ? "True" : "False");
+        int rpos = 0;
         for (const NftRule *rp : rs.rules) {
             const NftRule &r = *rp;
             bool neg = false;
             QString ruleId = QString("user-rule-%1-%2").arg(table).arg(++pos);
+            QString ruleComment = r.comment.trimmed();
+            if (!r.ctStates.isEmpty())
+                ruleComment += (ruleComment.isEmpty() ? QString() : " | ") +
+                               QString("nft ct state: %1")
+                                   .arg(r.ctStates.join(","));
             const char *direction = "Both";
             if (r.chain == "input") direction = "Inbound";
             else if (r.chain == "output") direction = "Outbound";
@@ -356,8 +404,8 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
                        .arg(r.action == "mark" ? "Continue" : actionToFwb(r.action))
                        .arg(direction)
                        .arg(r.log ? "True" : "False")
-                       .arg(pos - 1)
-                       .arg(esc(r.comment));
+                       .arg(rpos++)
+                       .arg(esc(ruleComment));
             neg = r.negSrc;
             out += "          <Src neg=\"" + QString(r.negSrc ? "True" : "False") + "\">\n";
             out += srcOrDstRefs(m, r.srcAddrs, true, neg);
@@ -385,6 +433,10 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
             out += "            <IntervalRef ref=\"sysid2\"/>\n";
             out += "          </When>\n";
             out += "          <PolicyRuleOptions>\n";
+            if (r.action == "jump" && !r.jumpTarget.isEmpty()) {
+                out += QString("            <Option name=\"branch_name\">%1</Option>\n")
+                           .arg(esc(r.jumpTarget));
+            }
             if (r.action == "reject") {
                 out += "            <Option name=\"action_on_reject\">ICMP "
                        "port unreachable</Option>\n";

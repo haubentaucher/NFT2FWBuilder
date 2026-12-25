@@ -34,6 +34,8 @@ struct NftRule
     QString iifname, oifname;
     int markMatch = -1;         // >=0: meta mark match
     bool log = false;
+    QStringList ctStates;       // e.g. "established,related" (informational)
+    QString jumpTarget;         // target chain for jump/goto
 
     // action
     QString action;             // accept / drop / reject / snat / dnat / masquerade / mark
@@ -56,12 +58,14 @@ struct NftRule
 // ---------------------------------------------------------------------------
 struct FwObject
 {
-    enum Type { IPv4, Network, Group, TCPService, UDPService, ICMPService, TagService };
+    enum Type { IPv4, Network, Range, Group, TCPService, UDPService, ICMPService, TagService };
     Type type;
     QString id;
     QString name;
     QString address;            // IPv4 / Network
     QString netmask;
+    QString rangeStart;         // Range: first dotted IPv4
+    QString rangeEnd;           // Range: last dotted IPv4
     QStringList members;        // Group: member ids
     int sp0 = -1, sp1 = -1;     // TCP/UDP source range
     int dp0 = -1, dp1 = -1;     // TCP/UDP dest range
@@ -111,6 +115,7 @@ public:
                              const QString &setName = QString());
     QString findOrCreateTCP(const QString &proto, int dp0, int dp1, int sp0, int sp1);
     QString findOrCreateICMP(int type);
+    QString findOrCreateRange(const QString &start, const QString &end);
     QString findOrCreateTag(int mark);
     QString findOrCreateGroup(const QStringList &memberIds, const QString &suggestedName);
 

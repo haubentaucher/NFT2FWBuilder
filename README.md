@@ -91,9 +91,13 @@ CI runs this on Debian 13 (container) and macOS 15 on every push.
 ## Limitations / roadmap
 
 * nft named sets are imported as placeholder network objects to be completed
-* `jump`/`goto` between chains is not yet translated to fwbuilder branches
+* `jump`/`goto` between chains is exported as fwbuilder Branch action with a
+  matching named ruleset
+* `ct state` matches are parsed and shown in the rule details but not yet
+  exported to the fwbuilder rule
 * IPv6 (`ip6`, `inet` mixed families) is parsed but exported as IPv4 objects
-* `limit`/rate, `ct state` matches and `fib` expressions are ignored for now
+* `limit`/rate and `fib` expressions are ignored for now
+* mark copies (`meta mark set ct mark`) are flagged as unsupported
 * chains with `policy` default verdict are imported without the default policy
 
 ## License

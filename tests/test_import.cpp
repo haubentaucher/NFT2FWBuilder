@@ -6,6 +6,8 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QDebug>
+#include <QRegularExpression>
+#include <QSet>
 
 #include "../src/NftParser.h"
 #include "../src/FwbExporter.h"
@@ -63,8 +65,13 @@ int main(int argc, char **argv)
             ++found;
         if (r.markMatch == 42)
             ++found;
+        if (r.action == "jump" && r.jumpTarget == "MAILCHAIN")
+            ++found;
+        if (!r.ctStates.isEmpty() && r.ctStates.contains("established") &&
+            r.ctStates.contains("related"))
+            ++found;
     }
-    check(found >= 5, "expected rules recognized (got " + QString::number(found) + ")");
+    check(found >= 7, "expected rules recognized (got " + QString::number(found) + ")");
 
     // interfaces detected
     bool lo = false, eth1 = false;
@@ -86,6 +93,28 @@ int main(int argc, char **argv)
     check(xml.contains("ipt_mark"), "mark set option present");
     check(xml.contains("<PolicyRule"), "policy rules present");
     check(xml.contains("<NATRule"), "NAT rules present");
+    check(xml.contains("action=\"Branch\"") && xml.contains("branch_name"),
+          "jump exported as Branch action");
+    check(xml.contains("start_address=") && xml.contains("192.168.10.100"),
+          "address range exported");
+
+    // critical: every referenced id must be defined in the document
+    {
+        QRegularExpression refRe("ref=\"([^\"]+)\"");
+        QRegularExpression idRe("\\bid=\"([^\"]+)\"");
+        QSet<QString> ids;
+        auto idIt = idRe.globalMatch(xml);
+        while (idIt.hasNext()) ids << idIt.next().captured(1);
+        QStringList dangling;
+        auto refIt = refRe.globalMatch(xml);
+        while (refIt.hasNext()) {
+            const QString r = refIt.next().captured(1);
+            if (!ids.contains(r) && !dangling.contains(r))
+                dangling << r;
+        }
+        check(dangling.isEmpty(),
+              "no dangling references (found: " + dangling.join(", ") + ")");
+    }
 
     // write output for inspection
     QFile out("test-output.fwb");

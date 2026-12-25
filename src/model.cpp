@@ -117,6 +117,21 @@ QString Model::findOrCreateICMP(int type)
     return o.id;
 }
 
+QString Model::findOrCreateRange(const QString &start, const QString &end)
+{
+    for (const FwObject &o : qAsConst(objects))
+        if (o.type == FwObject::Range && o.rangeStart == start && o.rangeEnd == end)
+            return o.id;
+    FwObject o;
+    o.type = FwObject::Range;
+    o.rangeStart = start;
+    o.rangeEnd = end;
+    o.name = start + "-" + end;
+    o.id = uniqueId("range");
+    objects.append(o);
+    return o.id;
+}
+
 QString Model::findOrCreateTag(int mark)
 {
     for (const FwObject &o : qAsConst(objects))

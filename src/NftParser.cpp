@@ -5,6 +5,8 @@
  */
 #include "NftParser.h"
 
+#include <QSet>
+
 static QStringList splitTokens(const QString &s)
 {
     QStringList out;
@@ -15,7 +17,10 @@ static QStringList splitTokens(const QString &s)
         if (!inQuote && c == ';') continue;         // statement separators
         if (!inQuote && c == '{') { inBrace = true; cur += c; haveTok = true; continue; }
         if (!inQuote && c == '}') { inBrace = false; cur += c; haveTok = true; continue; }
-        if (!inQuote && c == ',' && inBrace) continue; // separators inside sets
+        if (!inQuote && c == ',') {                  // separators (sets, state lists)
+            if (!inBrace && haveTok) { out << cur; cur.clear(); haveTok = false; }
+            continue;
+        }
         if (!inQuote && !inBrace && c.isSpace()) {
             if (haveTok) { out << cur; cur.clear(); haveTok = false; }
             continue;
@@ -214,47 +219,100 @@ void NftParser::parseRuleLine(const QString &line, const QString &table,
             i += 3;
             continue;
         }
-        if ((t == "iifname" || t == "oifname") && i + 1 < toks.size()) {
+        if (t == "iifname" || t == "iif" || t == "oifname" || t == "oif") {
+            if (i + 1 >= toks.size()) { r.unknownTokens << t; ++i; continue; }
             const QString ifn = toks[i+1];
-            if (t == "iifname") r.iifname = ifn; else r.oifname = ifn;
+            if (t == "iifname" || t == "iif") r.iifname = ifn;
+            else                            r.oifname = ifn;
             model.iface(ifn);
             i += 2;
             continue;
         }
+        if (t == "ct" && i + 2 < toks.size() && toks[i+1] == "state") {
+            // consume the state list: ct state { new, established } or
+            // ct state established,related  (also "ct state new" single)
+            i += 2;
+            while (i < toks.size()) {
+                static const QSet<QString> known = {
+                    "new", "established", "related", "invalid", "untracked",
+                    "tracked", "original", "reply", "dnat", "snat" };
+                if (known.contains(toks[i])) { r.ctStates << toks[i]; ++i; continue; }
+                if (toks[i] == "{") { ++i; continue; }
+                if (toks[i] == "}") { ++i; continue; }
+                break;
+            }
+            continue;
+        }
         if (t == "meta" && i + 2 < toks.size() && toks[i+1] == "mark") {
             if (i + 3 < toks.size() && toks[i+2] == "set") {
-                r.action = "mark";
-                r.markSet = toks[i+3].toInt();
-                i += 4;
+                bool okNum = false;
+                int val = (i + 3 < toks.size()) ? toks[i+3].toInt(&okNum, 0) : 0;
+                if (okNum && i + 3 < toks.size()) {
+                    r.action = "mark";
+                    r.markSet = val;
+                    i += 4;
+                    continue;
+                }
+                // "meta mark set ct mark" (mark copy) or expression
+                r.unknownTokens << "meta mark set <expression> (not supported)";
+                r.parsed = false;
+                i += 2;
+                while (i < toks.size() && toks[i] != "counter" && toks[i] != "comment" &&
+                       toks[i] != "accept" && toks[i] != "drop")
+                    ++i;
                 continue;
             }
-            r.markMatch = toks[i+2].toInt();
+            bool okM = false;
+            int mv = toks[i+2].toInt(&okM, 0);
+            r.markMatch = okM ? mv : -1;
+            if (!okM) r.unknownTokens << "meta mark <expression>";
             i += 3;
             continue;
         }
         if (t == "ct" && i + 3 < toks.size() && toks[i+1] == "mark" &&
             toks[i+2] == "set") {
+            // "ct mark set <num>" or "ct mark set meta mark" (copy)
+            if (i + 3 < toks.size() && toks[i+3].toInt(nullptr, 0) == 0 &&
+                toks[i+3] != "0" && toks[i+3] != "0x0") {
+                r.unknownTokens << "ct mark set <expression> (not supported)";
+                r.parsed = false;
+                i += 4;
+                continue;
+            }
             r.markConn = true;
             i += 4;
             continue;
         }
         if (t == "counter") {
-            i += 1;
-            if (i < toks.size() && toks[i] == "packets")
-                ++i; // "counter packets N bytes M" forms
-            if (i < toks.size() && toks[i] == "bytes")
-                ++i;
+            // forms: counter | counter packets N bytes M
+            ++i;
+            if (i < toks.size() && toks[i] == "packets") {
+                i += 2;                 // skip "packets N"
+                if (i < toks.size() && toks[i] == "bytes")
+                    i += 2;             // skip "bytes M"
+            }
             continue;
         }
         if (t == "log") {
             r.log = true;
-            // skip log options tokens until next known keyword
             ++i;
             while (i < toks.size()) {
                 const QString &n = toks[i];
-                if (n == "prefix" || n == "level" || n == "flags" ||
-                    n == "limit") {
-                    i += 2;
+                if (n == "level" || n == "limit") { ++i; ++i; continue; }
+                if (n == "flags") { ++i; ++i; continue; }
+                if (n == "prefix") {
+                    // consume free-text prefix words until a known keyword
+                    ++i;
+                    while (i < toks.size()) {
+                        const QString &p = toks[i];
+                        if (p == "level" || p == "limit" || p == "flags" ||
+                            p == "comment" || p == "counter" ||
+                            p == "accept" || p == "drop" || p == "reject" ||
+                            p == "jump" || p == "return" ||
+                            p == "snat" || p == "dnat" || p == "masquerade")
+                            break;
+                        ++i;
+                    }
                     continue;
                 }
                 break;
@@ -322,6 +380,12 @@ void NftParser::parseRuleLine(const QString &line, const QString &table,
         if (t == "return") {
             r.action = "return";
             ++i;
+            continue;
+        }
+        if ((t == "jump" || t == "goto") && i + 1 < toks.size()) {
+            r.action = "jump";
+            r.jumpTarget = toks[i+1];
+            i += 2;
             continue;
         }
         if (t == "type" || t == "hook") {

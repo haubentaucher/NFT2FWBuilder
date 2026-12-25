@@ -189,7 +189,9 @@ void MainWindow::exportFwb()
     }
     if (!m_model.issues().isEmpty()) {
         if (QMessageBox::question(this, tr("Incomplete data"),
-                                 tr("Some information is still missing. "
+                                 tr("Some information is still missing (check the "
+                                    "Issues and Interfaces tabs - firewall "
+                                    "properties alone are not enough). "
                                     "Export anyway?")) != QMessageBox::Yes)
             return;
     }
