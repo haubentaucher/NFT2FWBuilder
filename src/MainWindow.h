@@ -28,7 +28,6 @@ private slots:
     void openRuleset();
     void exportFwb();
     void firewallProperties();
-    void ruleSelected();
     void issueDoubleClicked(int row, int column);
     void refreshIssues();
     void editInterface();
