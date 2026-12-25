@@ -123,7 +123,14 @@ void MainWindow::buildUi()
     ol->addWidget(m_objTable);
     m_tabs->addTab(objPage, tr("Objects"));
 
-    QList<int> sizes{420, 480};
+    // Never let the splitter collapse the tab area to zero width: without a
+    // minimum the tabs pane can disappear entirely on smaller windows and
+    // users cannot reach the Issues/Interfaces/Objects tabs at all.
+    m_tabs->setMinimumWidth(340);
+    m_detail->setMinimumWidth(220);
+    m_rulesTree->setMinimumWidth(260);
+
+    QList<int> sizes{400, 340, 420};
     split->setSizes(sizes);
 }
 
