@@ -1,0 +1,39 @@
+#!/usr/sbin/nft -f
+# Example ruleset covering filter, NAT and mangle (mark) use cases.
+# Used by tests/ and as a demo for the GUI.
+
+table inet filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        iifname "lo" accept
+        ip saddr 192.168.10.0/24 tcp dport 22 accept comment "SSH from LAN"
+        ip saddr 10.10.10.5 tcp dport { 80, 443 } accept
+        tcp dport 25 reject with icmp port-unreachable
+        iifname "eth1" ip saddr != 203.0.113.7 drop
+        meta mark 42 accept comment "already marked traffic"
+        counter
+    }
+    chain forward {
+        ip saddr 192.168.10.0/24 ip daddr 10.20.30.0/24 accept
+        oifname "eth2" udp dport 53 accept
+    }
+    chain output {
+        accept
+    }
+}
+
+table ip nat {
+    chain prerouting {
+        ip daddr 203.0.113.10 tcp dport 443 dnat to 192.168.10.20:8443
+    }
+    chain postrouting {
+        ip saddr 192.168.10.0/24 oifname "eth2" masquerade
+        ip saddr 10.99.0.0/24 snat to 203.0.113.2
+    }
+}
+
+table ip mangle {
+    chain prerouting {
+        ip saddr 172.16.0.0/16 tcp dport 8080 meta mark set 7 ct mark set 7 comment "mark proxy traffic"
+    }
+}

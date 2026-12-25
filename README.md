@@ -1,0 +1,102 @@
+# NFT2FWBuilder
+
+**Import existing nftables rulesets into [fwbuilder](https://github.com/haubentaucher/fwbuilder) without rebuilding everything by hand.**
+
+NFT2FWBuilder is a Qt5 desktop application that reads an nftables ruleset
+(`nft list ruleset` output or an `/etc/nftables.conf` style file), shows what
+it found, lets you complete whatever information the ruleset cannot provide,
+and writes a fwbuilder `.fwb` data file.
+
+The generated file targets the **nftables backend** of the
+[haubentaucher/fwbuilder](https://github.com/haubentaucher/fwbuilder) fork
+(branches `nftables` / `nftables-mangle` / `policy-based-routing`), so the
+imported firewall object compiles directly back to nftables from within
+fwbuilder.
+
+## Why the GUI?
+
+An nft ruleset alone is not enough to build a valid fwbuilder object:
+
+* fwbuilder requires an IPv4 address (or dynamic/unnumbered/bridge-port
+  flags) for every interface referenced by `iifname`/`oifname`.
+* Named nft sets (`@blacklist`) carry no address information in the ruleset,
+  so the corresponding fwbuilder objects must be completed manually.
+* The firewall object itself needs a name, host OS and security levels.
+
+NFT2FWBuilder lists all of these gaps in an **Issues** tab. Double-click an
+issue to open the matching editor (interface or object), fix it, then export.
+
+## Features (v0.1)
+
+* Parses flat (`add rule ip filter input ...`) and plain
+  (`table ip filter { chain input { ... } }`) nftables syntax
+* filter, NAT and mangle tables
+  * filter: accept / drop / reject, source/destination CIDR (incl. `!`
+    negation and `{ a, b }` lists), tcp/udp ports and port ranges, icmp,
+    iifname/oifname, logging, custom chains (imported as named rulesets)
+  * NAT: `snat to`, `dnat to` (incl. port redirect), `masquerade`
+  * mangle: `meta mark set` / `ct mark set` (exported as fwbuilder rule
+    options `ipt_mark` / `ipt_mark_connections` on a `Mangle` ruleset) and
+    `meta mark <n>` matches (exported as TagService objects), matching the
+    mark model of the nftables backend
+* Unparsable tokens are kept visible per rule instead of silently dropped
+* Issues tab, interface editor and object editor for missing information
+* Exports a `.fwb` file (`FWObjectDatabase` version 22) containing the
+  Standard library stubs, the imported objects and services, and one
+  `nftables`-platform firewall object
+
+## Building
+
+### Debian 13
+
+```sh
+sudo apt install build-essential qtbase5-dev qtbase5-dev-tools
+qmake NFT2FWBuilder.pro
+make -j"$(nproc)"
+./NFT2FWBuilder
+```
+
+### macOS 15+
+
+```sh
+brew install qt@5
+export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+qmake NFT2FWBuilder.pro
+make -j"$(sysctl -n hw.ncpu)"
+open NFT2FWBuilder.app
+```
+
+## Tests
+
+A headless import/export test parses `examples/example-ruleset.nft` and
+checks the resulting XML:
+
+```sh
+qmake tests/test.pro -o Makefile.test
+make -f Makefile.test
+QT_QPA_PLATFORM=offscreen ./nft2fwbtest
+```
+
+CI runs this on Debian 13 (container) and macOS 15 on every push.
+
+## Usage
+
+1. Save your ruleset: `nft list ruleset > myfw.nft`
+2. File > Open nftables ruleset... and select the file
+3. Work through the Issues tab (interface addresses, named sets)
+4. Optionally adjust firewall properties
+5. File > Export fwbuilder file...
+6. In fwbuilder: open the exported `.fwb`, check the object tree and compile
+
+## Limitations / roadmap
+
+* nft named sets are imported as placeholder network objects to be completed
+* `jump`/`goto` between chains is not yet translated to fwbuilder branches
+* IPv6 (`ip6`, `inet` mixed families) is parsed but exported as IPv4 objects
+* `limit`/rate, `ct state` matches and `fib` expressions are ignored for now
+* chains with `policy` default verdict are imported without the default policy
+
+## License
+
+GPL-2.0-or-later, matching fwbuilder. See the SPDX headers in each source
+file.

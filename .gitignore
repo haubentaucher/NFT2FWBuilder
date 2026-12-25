@@ -1,0 +1,11 @@
+# build artifacts
+*.o
+moc_*.cpp
+qrc_*.cpp
+Makefile*
+!Makefile
+build/
+NFT2FWBuilder.app/
+nft2fwbtest
+test-output.fwb
+.DS_Store

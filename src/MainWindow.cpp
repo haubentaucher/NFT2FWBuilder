@@ -1,0 +1,447 @@
+/*
+ * NFT2FWBuilder - MainWindow.cpp
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "MainWindow.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QBrush>
+#include <QCheckBox>
+#include <QColor>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QVBoxLayout>
+
+#include "FwbExporter.h"
+#include "NftParser.h"
+
+MainWindow::MainWindow()
+{
+    buildUi();
+    setWindowTitle(tr("NFT2FWBuilder"));
+    resize(1100, 700);
+    refreshIssues();
+}
+
+void MainWindow::buildUi()
+{
+    QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
+    QAction *openAct = fileMenu->addAction(tr("&Open nftables ruleset..."));
+    openAct->setShortcut(QKeySequence::Open);
+    connect(openAct, &QAction::triggered, this, &MainWindow::openRuleset);
+    QAction *fwAct = fileMenu->addAction(tr("Firewall &properties..."));
+    connect(fwAct, &QAction::triggered, this, &MainWindow::firewallProperties);
+    QAction *exportAct = fileMenu->addAction(tr("&Export fwbuilder file..."));
+    exportAct->setShortcut(QKeySequence::Save);
+    connect(exportAct, &QAction::triggered, this, &MainWindow::exportFwb);
+    fileMenu->addSeparator();
+    QAction *quitAct = fileMenu->addAction(tr("E&xit"));
+    connect(quitAct, &QAction::triggered, qApp, &QApplication::quit);
+
+    QSplitter *split = new QSplitter(Qt::Horizontal, this);
+    setCentralWidget(split);
+
+    m_rulesTree = new QTreeWidget(split);
+    m_rulesTree->setHeaderLabels({tr("Table"), tr("Chain"), tr("Rule"), tr("Action")});
+    m_rulesTree->setRootIsDecorated(true);
+    connect(m_rulesTree, &QTreeWidget::itemSelectionChanged,
+            this, &MainWindow::updateSelectedDetail);
+
+    m_detail = new QPlainTextEdit(split);
+    m_detail->setReadOnly(true);
+
+    m_tabs = new QTabWidget(split);
+    split->setStretchFactor(0, 3);
+    split->setStretchFactor(2, 2);
+
+    // Issues tab ---------------------------------------------------------------
+    QWidget *issuesPage = new QWidget;
+    QVBoxLayout *il = new QVBoxLayout(issuesPage);
+    il->addWidget(new QLabel(tr("Missing information. Double click a row to fix it:")));
+    m_issues = new QTableWidget(issuesPage);
+    m_issues->setColumnCount(2);
+    m_issues->setHorizontalHeaderLabels({tr("Item"), tr("What is missing")});
+    m_issues->horizontalHeader()->setStretchLastSection(true);
+    m_issues->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_issues->setSelectionBehavior(QAbstractItemView::SelectRows);
+    connect(m_issues, &QTableWidget::cellDoubleClicked,
+            this, &MainWindow::issueDoubleClicked);
+    il->addWidget(m_issues);
+    m_tabs->addTab(issuesPage, tr("Issues"));
+
+    // Interfaces tab -------------------------------------------------------------
+    QWidget *ifacePage = new QWidget;
+    QVBoxLayout *fl = new QVBoxLayout(ifacePage);
+    fl->addWidget(new QLabel(tr(
+        "Interfaces found in the ruleset. fwbuilder needs an IP address "
+        "per interface (or dynamic/unnumbered/bridge port).")));
+    m_ifaceTable = new QTableWidget(ifacePage);
+    m_ifaceTable->setColumnCount(5);
+    m_ifaceTable->setHorizontalHeaderLabels(
+        {tr("Name"), tr("Address"), tr("Netmask"), tr("Security level"), tr("Flags")});
+    m_ifaceTable->horizontalHeader()->setStretchLastSection(true);
+    m_ifaceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    connect(m_ifaceTable, &QTableWidget::cellDoubleClicked,
+            this, [this](int, int) { editInterface(); });
+    fl->addWidget(m_ifaceTable);
+    m_tabs->addTab(ifacePage, tr("Interfaces"));
+
+    // Objects tab --------------------------------------------------------------
+    QWidget *objPage = new QWidget;
+    QVBoxLayout *ol = new QVBoxLayout(objPage);
+    ol->addWidget(new QLabel(tr(
+        "Objects created from the ruleset. Named nft sets appear as "
+        "placeholders and must be completed here.")));
+    m_objTable = new QTableWidget(objPage);
+    m_objTable->setColumnCount(4);
+    m_objTable->setHorizontalHeaderLabels(
+        {tr("Name"), tr("Type"), tr("Address"), tr("Needs input")});
+    m_objTable->horizontalHeader()->setStretchLastSection(true);
+    m_objTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    connect(m_objTable, &QTableWidget::cellDoubleClicked,
+            this, [this](int, int) { editObject(); });
+    ol->addWidget(m_objTable);
+    m_tabs->addTab(objPage, tr("Objects"));
+
+    QList<int> sizes{420, 480};
+    split->setSizes(sizes);
+}
+
+void MainWindow::openRuleset()
+{
+    QString fn = QFileDialog::getOpenFileName(this, tr("Open nftables ruleset"),
+                                              QString(),
+                                              tr("nftables files (*.nft *.rules *.conf);;All files (*)"));
+    if (fn.isEmpty())
+        return;
+    QFile f(fn);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, tr("Error"), tr("Cannot open %1").arg(fn));
+        return;
+    }
+    QString text = QString::fromUtf8(f.readAll());
+    f.close();
+
+    m_model = Model();
+    m_openFile = fn;
+    QStringList errors;
+    int n = NftParser().parse(text, m_model, errors);
+    m_model.fwName = QFileInfo(fn).completeBaseName();
+    loadModelToUi();
+    QMessageBox::information(this, tr("Import"),
+                             tr("Imported %1 rule(s).\n\nNotes:\n%2")
+                                 .arg(n)
+                                 .arg(errors.isEmpty() ? tr("(none)") : errors.join("\n")));
+}
+
+void MainWindow::firewallProperties()
+{
+    QDialog d(this);
+    d.setWindowTitle(tr("Firewall properties"));
+    QFormLayout *form = new QFormLayout(&d);
+    QLineEdit *name = new QLineEdit(m_model.fwName, &d);
+    QComboBox *hostOs = new QComboBox(&d);
+    hostOs->addItems({"linux", "linux24", "openwrt", "debian", "suse"});
+    hostOs->setCurrentText(m_model.hostOs);
+    QLineEdit *comment = new QLineEdit(m_model.fwComment, &d);
+    form->addRow(tr("Firewall name:"), name);
+    form->addRow(tr("Host OS:"), hostOs);
+    form->addRow(tr("Comment:"), comment);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
+                                               QDialogButtonBox::Cancel, &d);
+    connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    form->addRow(bb);
+    if (d.exec() == QDialog::Accepted) {
+        m_model.fwName = name->text();
+        m_model.hostOs = hostOs->currentText();
+        m_model.fwComment = comment->text();
+        refreshIssues();
+    }
+}
+
+void MainWindow::exportFwb()
+{
+    if (m_model.rules.isEmpty()) {
+        QMessageBox::information(this, tr("Nothing to export"),
+                                 tr("Open a ruleset first."));
+        return;
+    }
+    if (!m_model.issues().isEmpty()) {
+        if (QMessageBox::question(this, tr("Incomplete data"),
+                                 tr("Some information is still missing. "
+                                    "Export anyway?")) != QMessageBox::Yes)
+            return;
+    }
+    QString fn = QFileDialog::getSaveFileName(this, tr("Export fwbuilder file"),
+                                              m_model.fwName + ".fwb",
+                                              tr("fwbuilder files (*.fwb)"));
+    if (fn.isEmpty())
+        return;
+    FwbExporter ex;
+    QString xml = ex.export(m_model);
+    QFile f(fn);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        QMessageBox::warning(this, tr("Error"), tr("Cannot write %1").arg(fn));
+        return;
+    }
+    f.write(xml.toUtf8());
+    f.close();
+    QMessageBox::information(this, tr("Export"), tr("Written to %1").arg(fn));
+}
+
+void MainWindow::updateSelectedDetail()
+{
+    QList<QTreeWidgetItem *> sel = m_rulesTree->selectedItems();
+    if (sel.isEmpty())
+        return;
+    QVariant v = sel.first()->data(0, Qt::UserRole);
+    if (!v.isValid())
+        return;
+    int idx = v.toInt();
+    if (idx < 0 || idx >= m_model.rules.size())
+        return;
+    const NftRule &r = m_model.rules[idx];
+    QString t;
+    t += tr("Raw:    %1\n").arg(r.raw);
+    t += tr("Table:  %1   Chain: %2\n").arg(r.table, r.chain);
+    t += tr("Action: %1\n").arg(r.action);
+    if (!r.srcAddrs.isEmpty()) t += tr("Src:    %1%2\n").arg(r.negSrc ? "!" : "").arg(r.srcAddrs.join(", "));
+    if (!r.dstAddrs.isEmpty()) t += tr("Dst:    %1%2\n").arg(r.negDst ? "!" : "").arg(r.dstAddrs.join(", "));
+    if (!r.proto.isEmpty())    t += tr("Proto:  %1\n").arg(r.proto);
+    if (!r.dports.isEmpty())  t += tr("DPorts: %1\n").arg(r.dports.join(", "));
+    if (!r.sports.isEmpty())  t += tr("SPorts: %1\n").arg(r.sports.join(", "));
+    if (!r.iifname.isEmpty()) t += tr("In:     %1\n").arg(r.iifname);
+    if (!r.oifname.isEmpty()) t += tr("Out:    %1\n").arg(r.oifname);
+    if (r.markMatch >= 0)     t += tr("Mark match: %1\n").arg(r.markMatch);
+    if (r.markSet >= 0)       t += tr("Mark set: %1 (conn: %2)\n").arg(r.markSet).arg(r.markConn);
+    if (!r.comment.isEmpty()) t += tr("Comment: %1\n").arg(r.comment);
+    if (!r.unknownTokens.isEmpty()) t += tr("Unmapped tokens: %1\n").arg(r.unknownTokens.join(", "));
+    m_detail->setPlainText(t);
+}
+
+void MainWindow::loadModelToUi()
+{
+    loadRulesTree();
+    loadInterfacesTab();
+    loadObjectsTab();
+    refreshIssues();
+}
+
+void MainWindow::loadRulesTree()
+{
+    m_rulesTree->clear();
+    for (int i = 0; i < m_model.rules.size(); ++i) {
+        const NftRule &r = m_model.rules[i];
+        QTreeWidgetItem *item = new QTreeWidgetItem(
+            {r.table, r.chain, r.raw.left(80), r.action});
+        item->setData(0, Qt::UserRole, i);
+        if (!r.parsed || !r.unknownTokens.isEmpty()) {
+            for (int c = 0; c < 4; ++c)
+                item->setForeground(c, QBrush(QColor(Qt::darkYellow)));
+        }
+        m_rulesTree->addTopLevelItem(item);
+    }
+    m_rulesTree->resizeColumnToContents(0);
+    m_rulesTree->resizeColumnToContents(1);
+    m_rulesTree->resizeColumnToContents(3);
+}
+
+void MainWindow::loadInterfacesTab()
+{
+    m_ifaceTable->setRowCount(m_model.ifaces.size());
+    for (int i = 0; i < m_model.ifaces.size(); ++i) {
+        const IfaceInfo &f = m_model.ifaces[i];
+        m_ifaceTable->setItem(i, 0, new QTableWidgetItem(f.name));
+        m_ifaceTable->setItem(i, 1, new QTableWidgetItem(f.address));
+        m_ifaceTable->setItem(i, 2, new QTableWidgetItem(f.netmask));
+        m_ifaceTable->setItem(i, 3,
+            new QTableWidgetItem(QString::number(f.securityLevel)));
+        QString flags;
+        if (f.dynamic) flags += "dyn ";
+        if (f.unnumbered) flags += "unnum ";
+        if (f.bridgePort) flags += "bridge";
+        m_ifaceTable->setItem(i, 4, new QTableWidgetItem(flags.trimmed()));
+    }
+}
+
+static QString typeToString(FwObject::Type t)
+{
+    switch (t) {
+    case FwObject::IPv4: return "IPv4";
+    case FwObject::Network: return "Network";
+    case FwObject::Group: return "Group";
+    case FwObject::TCPService: return "TCP";
+    case FwObject::UDPService: return "UDP";
+    case FwObject::ICMPService: return "ICMP";
+    case FwObject::TagService: return "Tag";
+    }
+    return "?";
+}
+
+void MainWindow::loadObjectsTab()
+{
+    m_objTable->setRowCount(m_model.objects.size());
+    for (int i = 0; i < m_model.objects.size(); ++i) {
+        const FwObject &o = m_model.objects[i];
+        m_objTable->setItem(i, 0, new QTableWidgetItem(o.name));
+        m_objTable->setItem(i, 1, new QTableWidgetItem(typeToString(o.type)));
+        QString addr = o.address;
+        if ((o.type == FwObject::TCPService || o.type == FwObject::UDPService) &&
+            o.dp0 >= 0 && o.dp0 == o.dp1)
+            addr = QString("dport %1").arg(o.dp0);
+        m_objTable->setItem(i, 2, new QTableWidgetItem(addr));
+        m_objTable->setItem(i, 3, new QTableWidgetItem(o.placeholder ? tr("yes") : ""));
+    }
+}
+
+void MainWindow::refreshIssues()
+{
+    QStringList is = m_model.issues();
+    m_issues->setRowCount(is.size());
+    for (int i = 0; i < is.size(); ++i) {
+        QStringList parts = is[i].split(':', Qt::KeepEmptyParts);
+        if (parts.size() >= 2)
+            m_issues->setItem(i, 0, new QTableWidgetItem(parts.takeFirst().trimmed()));
+        else
+            m_issues->setItem(i, 0, new QTableWidgetItem(is[i].section(' ', 0, 0)));
+        m_issues->setItem(i, 1, new QTableWidgetItem(parts.join(':').trimmed()));
+        // find where to jump
+        QString firstWord = is[i];
+        for (int k = 0; k < m_model.ifaces.size(); ++k) {
+            if (is[i].contains("'" + m_model.ifaces[k].name + "'"))
+                m_issues->item(i, 0)->setData(Qt::UserRole,
+                        QVariantList{QVariant("iface"), QVariant(k)});
+        }
+        for (int k = 0; k < m_model.objects.size(); ++k) {
+            if (is[i].contains("'" + m_model.objects[k].name + "'"))
+                m_issues->item(i, 0)->setData(Qt::UserRole,
+                        QVariantList{QVariant("obj"), QVariant(k)});
+        }
+        m_issues->item(i, 1)->setData(Qt::UserRole, m_issues->item(i, 0)->data(Qt::UserRole));
+    }
+}
+
+void MainWindow::issueDoubleClicked(int row, int)
+{
+    QVariant v = m_issues->item(row, 0)->data(Qt::UserRole);
+    if (!v.isValid())
+        return;
+    QVariantList l = v.toList();
+    if (l.size() != 2)
+        return;
+    if (l[0].toString() == "iface") {
+        m_tabs->setCurrentIndex(1);
+        m_ifaceTable->selectRow(l[1].toInt());
+        editInterface();
+    } else {
+        m_tabs->setCurrentIndex(2);
+        m_objTable->selectRow(l[1].toInt());
+        editObject();
+    }
+}
+
+void MainWindow::editInterface()
+{
+    int row = m_ifaceTable->currentRow();
+    if (row < 0 || row >= m_model.ifaces.size())
+        return;
+    IfaceInfo &f = m_model.ifaces[row];
+
+    QDialog d(this);
+    d.setWindowTitle(tr("Edit interface %1").arg(f.name));
+    QFormLayout *form = new QFormLayout(&d);
+    QLineEdit *name = new QLineEdit(f.name, &d);
+    QLineEdit *label = new QLineEdit(f.label, &d);
+    QLineEdit *addr = new QLineEdit(f.address, &d);
+    QLineEdit *mask = new QLineEdit(f.netmask.isEmpty() ? "255.255.255.0" : f.netmask, &d);
+    QSpinBox *sec = new QSpinBox(&d);
+    sec->setRange(0, 100);
+    sec->setValue(f.securityLevel);
+    QCheckBox *dyn = new QCheckBox(tr("dynamic (DHCP)"), &d);
+    dyn->setChecked(f.dynamic);
+    QCheckBox *unnum = new QCheckBox(tr("unnumbered"), &d);
+    unnum->setChecked(f.unnumbered);
+    QCheckBox *bridge = new QCheckBox(tr("bridge port"), &d);
+    bridge->setChecked(f.bridgePort);
+    form->addRow(tr("Interface name:"), name);
+    form->addRow(tr("Label:"), label);
+    form->addRow(tr("IPv4 address:"), addr);
+    form->addRow(tr("Netmask:"), mask);
+    form->addRow(tr("Security level (0-100):"), sec);
+    form->addRow(QString(), dyn);
+    form->addRow(QString(), unnum);
+    form->addRow(QString(), bridge);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
+                                               QDialogButtonBox::Cancel, &d);
+    connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    form->addRow(bb);
+    if (d.exec() == QDialog::Accepted) {
+        f.name = name->text();
+        f.label = label->text();
+        f.address = addr->text();
+        f.netmask = mask->text();
+        f.securityLevel = sec->value();
+        f.dynamic = dyn->isChecked();
+        f.unnumbered = unnum->isChecked();
+        f.bridgePort = bridge->isChecked();
+        loadModelToUi();
+    }
+}
+
+void MainWindow::editObject()
+{
+    int row = m_objTable->currentRow();
+    if (row < 0 || row >= m_model.objects.size())
+        return;
+    FwObject &o = m_model.objects[row];
+    if (o.type != FwObject::IPv4 && o.type != FwObject::Network)
+        return; // services need no completion
+
+    QDialog d(this);
+    d.setWindowTitle(tr("Edit object %1").arg(o.name));
+    QFormLayout *form = new QFormLayout(&d);
+    QLineEdit *name = new QLineEdit(o.name, &d);
+    QLineEdit *addr = new QLineEdit(o.address, &d);
+    QLineEdit *mask = new QLineEdit(o.netmask, &d);
+    form->addRow(tr("Name:"), name);
+    form->addRow(tr("Address:"), addr);
+    form->addRow(tr("Netmask:"), mask);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
+                                               QDialogButtonBox::Cancel, &d);
+    connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    form->addRow(bb);
+    if (d.exec() == QDialog::Accepted) {
+        o.name = name->text();
+        o.address = addr->text();
+        o.netmask = mask->text();
+        if (o.address.startsWith("set:")) {
+            // completed: rewrite to a real address bookkeeping
+            o.address = o.address.mid(4); // keep original set name as object name
+        }
+        o.placeholder = o.address.isEmpty();
+        loadModelToUi();
+    }
+}

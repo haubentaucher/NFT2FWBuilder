@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-debian:
+    name: Debian 13 (gcc)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:13
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            g++ make qtbase5-dev qtbase5-dev-tools git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Build application
+        run: |
+          qmake NFT2FWBuilder.pro
+          make -j"$(nproc)"
+      - name: Run headless tests
+        run: |
+          qmake tests/test.pro -o Makefile.test
+          make -f Makefile.test -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen ./nft2fwbtest
+      - name: Sanity check exported XML
+        run: |
+          python3 - <<'EOF'
+          import xml.dom.minidom as m
+          with open('test-output.fwb') as f:
+              m.parseString(f.read())
+          print('XML is well formed')
+          EOF
+
+  build-macos:
+    name: macOS 15 (clang, Homebrew Qt5)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install qt@5
+      - name: Build application
+        run: |
+          export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+          qmake NFT2FWBuilder.pro
+          make -j"$(sysctl -n hw.ncpu)"
+      - name: Run headless tests
+        run: |
+          export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+          qmake tests/test.pro -o Makefile.test
+          make -f Makefile.test -j"$(sysctl -n hw.ncpu)"
+          QT_QPA_PLATFORM=offscreen ./nft2fwbtest
