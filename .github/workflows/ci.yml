@@ -36,20 +36,22 @@ jobs:
           EOF
 
   build-macos:
-    name: macOS 15 (clang, Homebrew Qt5)
+    name: macOS 15 (clang, MacPorts Qt5)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Install MacPorts
+        uses: macports/setup-macports@v1
       - name: Install dependencies
-        run: brew install qt@5
+        run: sudo port -N install qt5-qtbase
       - name: Build application
         run: |
-          export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+          export PATH="/opt/local/libexec/qt5/bin:$PATH"
           qmake NFT2FWBuilder.pro
           make -j"$(sysctl -n hw.ncpu)"
       - name: Run headless tests
         run: |
-          export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+          export PATH="/opt/local/libexec/qt5/bin:$PATH"
           qmake tests/test.pro -o Makefile.test
           make -f Makefile.test -j"$(sysctl -n hw.ncpu)"
           QT_QPA_PLATFORM=offscreen ./nft2fwbtest

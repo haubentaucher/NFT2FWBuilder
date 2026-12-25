@@ -56,11 +56,11 @@ make -j"$(nproc)"
 ./NFT2FWBuilder
 ```
 
-### macOS 15+
+### macOS 15+ (MacPorts)
 
 ```sh
-brew install qt@5
-export PATH="/opt/homebrew/opt/qt@5/bin:$PATH"
+sudo port install qt5-qtbase
+export PATH="/opt/local/libexec/qt5/bin:$PATH"
 qmake NFT2FWBuilder.pro
 make -j"$(sysctl -n hw.ncpu)"
 open NFT2FWBuilder.app
