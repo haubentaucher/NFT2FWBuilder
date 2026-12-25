@@ -292,6 +292,7 @@ static QString typeToString(FwObject::Type t)
     switch (t) {
     case FwObject::IPv4: return "IPv4";
     case FwObject::Network: return "Network";
+    case FwObject::Range: return "Address Range";
     case FwObject::Group: return "Group";
     case FwObject::TCPService: return "TCP";
     case FwObject::UDPService: return "UDP";
@@ -309,6 +310,8 @@ void MainWindow::loadObjectsTab()
         m_objTable->setItem(i, 0, new QTableWidgetItem(o.name));
         m_objTable->setItem(i, 1, new QTableWidgetItem(typeToString(o.type)));
         QString addr = o.address;
+        if (o.type == FwObject::Range)
+            addr = o.rangeStart + "-" + o.rangeEnd;
         if ((o.type == FwObject::TCPService || o.type == FwObject::UDPService) &&
             o.dp0 >= 0 && o.dp0 == o.dp1)
             addr = QString("dport %1").arg(o.dp0);
