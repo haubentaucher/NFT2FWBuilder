@@ -41,7 +41,7 @@ issue to open the matching editor (interface or object), fix it, then export.
     mark model of the nftables backend
 * Unparsable tokens are kept visible per rule instead of silently dropped
 * Issues tab, interface editor and object editor for missing information
-* Exports a `.fwb` file (`FWObjectDatabase` version 22) containing the
+* Exports a `.fwb` file (`FWObjectDatabase` version 24) containing the
   Standard library stubs, the imported objects and services, and one
   `nftables`-platform firewall object
 
