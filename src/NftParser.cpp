@@ -5,6 +5,7 @@
  */
 #include "NftParser.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 static QStringList splitTokens(const QString &s)
@@ -62,6 +63,198 @@ static QStringList parseList(const QString &token, const QStringList &tokens,
         ++idx;
     }
     return out;
+}
+
+// fwbuilder's nftables compiler emits chains named "Cid<objid>.<n>" when a
+// rule references several objects: the calling rule jumps to the chain, which
+// holds one line per object followed by the verdict or the next jump.
+static bool isFwbuilderCidChain(const QString &name)
+{
+    static QRegularExpression re("^Cid\\d+X\\d+(\\.\\d+)?$");
+    return re.match(name).hasMatch();
+}
+
+// A "logging chain" (RULE_<n>, In_RULE_<n>, Out_RULE_<n>) holds, after the
+// log/verdict merge above, exactly the verdict of the calling rule with
+// logging enabled. Content-based check: all rules carry a verdict, logging
+// is on and no matches of their own.
+static bool isVerdictChain(const Model &model, const QString &table,
+                           const QString &chain)
+{
+    bool any = false;
+    for (const NftRule &r : model.rules) {
+        if (r.table != table || r.chain != chain)
+            continue;
+        any = true;
+        if (!r.log)
+            return false;
+        if (r.action != "accept" && r.action != "drop" && r.action != "reject")
+            return false;
+        if (!r.srcAddrs.isEmpty() || !r.dstAddrs.isEmpty() ||
+            !r.proto.isEmpty() || !r.dports.isEmpty() || !r.sports.isEmpty() ||
+            !r.iifname.isEmpty() || !r.oifname.isEmpty())
+            return false;
+    }
+    return any;
+}
+
+// Fold fwbuilder compiler chains back into the calling rules:
+//  - jumps to logging chains become plain rules with log=True and the
+//    chain's verdict
+//  - jumps to Cid expansion chains are replaced by one rule per expanded
+//    object (address lists merged, nested jumps resolved)
+// Genuine user-defined chains remain Branch rules.
+static void resolveCompilerChains(Model &model)
+{
+    QSet<QString> consumed;          // chains fully folded away
+    bool changed = true;
+    int guard = 0;
+    while (changed && guard++ < 10) {
+        changed = false;
+        for (int i = 0; i < model.rules.size(); ++i) {
+            NftRule &r = model.rules[i];
+            if (r.action != "jump" || r.jumpTarget.isEmpty())
+                continue;
+            const QString tgt = r.jumpTarget;
+
+            // (a) logging chain: inherit verdict + logging
+            if (isVerdictChain(model, r.table, tgt)) {
+                for (const NftRule &t : model.rules) {
+                    if (t.table == r.table && t.chain == tgt) {
+                        r.action = t.action;
+                        r.log = true;
+                        if (r.rejectWith.isEmpty())
+                            r.rejectWith = t.rejectWith;
+                        break;
+                    }
+                }
+                r.jumpTarget.clear();
+                consumed.insert(tgt);
+                changed = true;
+                continue;
+            }
+
+            // (b) Cid expansion chain
+            if (!isFwbuilderCidChain(tgt))
+                continue;
+            QList<NftRule> ex;
+            for (const NftRule &t : model.rules)
+                if (t.table == r.table && t.chain == tgt)
+                    ex << t;
+            if (ex.isEmpty())
+                continue;
+            // Expansion lines that share verdict, ports and jump target are
+            // ONE fwbuilder rule with several address objects: group them.
+            QList<NftRule> expanded;
+            bool ok = true;
+            for (const NftRule &t : ex) {
+                NftRule n = r;
+                n.jumpTarget.clear();
+                n.action.clear();
+                for (const QString &a : t.srcAddrs)
+                    if (!n.srcAddrs.contains(a)) n.srcAddrs << a;
+                for (const QString &a : t.dstAddrs)
+                    if (!n.dstAddrs.contains(a)) n.dstAddrs << a;
+                if (!t.proto.isEmpty() && n.proto.isEmpty())
+                    n.proto = t.proto;
+                for (const QString &p : t.dports)
+                    if (!n.dports.contains(p)) n.dports << p;
+                for (const QString &p : t.sports)
+                    if (!n.sports.contains(p)) n.sports << p;
+                if (t.markMatch >= 0)
+                    n.markMatch = t.markMatch;
+                if (n.comment.isEmpty())
+                    n.comment = t.comment;
+                if (t.action == "jump") {
+                    if (isVerdictChain(model, t.table, t.jumpTarget)) {
+                        for (const NftRule &v : model.rules) {
+                            if (v.table == t.table && v.chain == t.jumpTarget) {
+                                n.action = v.action;
+                                n.log = true;
+                                if (n.rejectWith.isEmpty())
+                                    n.rejectWith = v.rejectWith;
+                                break;
+                            }
+                        }
+                        consumed.insert(t.jumpTarget);
+                    } else if (isFwbuilderCidChain(t.jumpTarget)) {
+                        // nested expansion chain: leave for the next pass
+                        n.action = "jump";
+                        n.jumpTarget = t.jumpTarget;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                } else if (t.action == "accept" || t.action == "drop" ||
+                           t.action == "reject") {
+                    n.action = t.action;
+                    n.log = n.log || t.log;
+                    if (n.rejectWith.isEmpty())
+                        n.rejectWith = t.rejectWith;
+                } else if (t.action == "return") {
+                    // fwbuilder compiles no-op NAT exclusion rules as a jump
+                    // to a chain of bare "return" lines: fold the addresses
+                    // and flag the rule for review
+                    n.action = "return";
+                    n.unknownTokens << "no-op chain (return) folded - verify semantics";
+                } else {
+                    ok = false;
+                    break;
+                }
+                if (n.action.isEmpty()) {
+                    ok = false;
+                    break;
+                }
+                // merge into an existing expansion with identical verdict,
+                // jump target and ports: one fwbuilder rule, several objects
+                bool merged = false;
+                for (NftRule &e : expanded) {
+                    if (e.action == n.action && e.jumpTarget == n.jumpTarget &&
+                        e.dports == n.dports && e.sports == n.sports &&
+                        e.proto == n.proto && e.log == n.log) {
+                        for (const QString &a : n.srcAddrs)
+                            if (!e.srcAddrs.contains(a)) e.srcAddrs << a;
+                        for (const QString &a : n.dstAddrs)
+                            if (!e.dstAddrs.contains(a)) e.dstAddrs << a;
+                        for (const QString &u : n.unknownTokens)
+                            if (!e.unknownTokens.contains(u)) e.unknownTokens << u;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged)
+                    expanded << n;
+            }
+            if (ok && !expanded.isEmpty()) {
+                model.rules.removeAt(i);
+                for (int k = expanded.size() - 1; k >= 0; --k)
+                    model.rules.insert(i, expanded[k]);
+                consumed.insert(tgt);
+                changed = true;
+                // revisit the inserted rules (they may jump again)
+                --i;
+            }
+        }
+        // remove rules of chains that were fully folded away
+        for (int i = model.rules.size() - 1; i >= 0; --i)
+            if (consumed.contains(model.rules[i].chain))
+                model.rules.removeAt(i);
+    }
+
+    // Chains matching the fwbuilder compiler patterns that nothing jumps to
+    // anymore are leftovers from earlier compilations: drop them.
+    QSet<QString> referenced;
+    for (const NftRule &r : model.rules)
+        if (r.action == "jump" && !r.jumpTarget.isEmpty())
+            referenced.insert(r.table + "|" + r.jumpTarget);
+    static QRegularExpression ruleChainRe("^((In|Out)_)?RULE_\\d+$");
+    for (int i = model.rules.size() - 1; i >= 0; --i) {
+        const NftRule &r = model.rules[i];
+        const bool compilerChain = isFwbuilderCidChain(r.chain) ||
+                                    ruleChainRe.match(r.chain).hasMatch();
+        if (compilerChain && !referenced.contains(r.table + "|" + r.chain))
+            model.rules.removeAt(i);
+    }
 }
 
 int NftParser::parse(const QString &text, Model &model, QStringList &errors)
@@ -181,7 +374,22 @@ int NftParser::parse(const QString &text, Model &model, QStringList &errors)
         }
     }
 
-    return rules;
+    // fwbuilder's compiler emits hook chains in upper case (INPUT, FORWARD,
+    // PREROUTING ...). Normalize the five standard hooks to lower case so
+    // they group into the main rulesets instead of becoming their own tables.
+    static const QSet<QString> stdHooks = {"input", "forward", "output",
+                                          "prerouting", "postrouting"};
+    for (NftRule &r : model.rules) {
+        const QString lc = r.chain.toLower();
+        if (stdHooks.contains(lc))
+            r.chain = lc;
+    }
+
+    resolveCompilerChains(model);
+
+    // resolution can fold rules away (compiler chains), so report the real
+    // number of rules in the model
+    return model.rules.size();
 }
 
 void NftParser::parseRuleLine(const QString &line, const QString &table,

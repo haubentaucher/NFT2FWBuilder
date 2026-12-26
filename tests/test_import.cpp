@@ -82,18 +82,36 @@ int main(int argc, char **argv)
     check(lo, "interface lo detected");
     check(eth1, "interface eth1 detected");
 
-    // log-only rules must be merged with the following bare verdict rule
+    // fwbuilder branch chains must be resolved into plain rules
     {
-        bool merged = false, noVerdictLeft = false;
+        bool logResolved = false, cidResolved = false, orphanChainLeft = false,
+             upperNormalized = false;
         for (const NftRule &r : m.rules) {
-            if (r.chain == "RULE_42" && r.action == "accept" && r.log)
-                merged = true;
+            // "tcp dport 993 jump RULE_42" -> accept + log, same rule
+            if (r.chain == "input" && r.proto == "tcp" &&
+                r.dports.contains("993") && r.action == "accept" && r.log)
+                logResolved = true;
+            // "tcp dport 443 jump Cid..." -> dst addresses inlined, log + accept
+            if (r.chain == "forward" && r.proto == "tcp" &&
+                r.dports.contains("443") && r.action == "accept" && r.log &&
+                r.dstAddrs.contains("158.247.7.204") &&
+                r.dstAddrs.contains("158.247.7.205"))
+                cidResolved = true;
+            // compiler chains must disappear entirely
+            if (r.chain == "RULE_42" || r.chain == "In_RULE_13" ||
+                r.chain.startsWith("Cid"))
+                orphanChainLeft = true;
+            // upper-case hook chains are normalized to the standard chain
+            if (r.chain == "input" && r.srcAddrs.contains("192.168.8.0/24"))
+                upperNormalized = true;
             for (const QString &u : r.unknownTokens)
                 if (u.contains("no verdict"))
-                    noVerdictLeft = true;
+                    orphanChainLeft = true;
         }
-        check(merged, "log line merged with following accept rule");
-        check(!noVerdictLeft, "no 'no verdict' warnings left after merge");
+        check(logResolved, "jump to logging chain resolved into log rule");
+        check(cidResolved, "Cid expansion chain inlined into calling rule");
+        check(!orphanChainLeft, "no compiler chains or 'no verdict' warnings left");
+        check(upperNormalized, "upper-case hook chain normalized");
     }
 
     // export produces well-formed output

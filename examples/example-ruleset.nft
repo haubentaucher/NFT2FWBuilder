@@ -11,13 +11,15 @@ table inet filter {
         tcp dport 25 reject with icmp port-unreachable
         iifname "eth1" ip saddr != 203.0.113.7 drop
         meta mark 42 accept comment "already marked traffic"
-        counter
+        tcp dport 993 jump RULE_42 comment "logged rule via branch chain"
+        counter accept comment "final catch-all"
     }
     chain forward {
         ip saddr 192.168.10.0/24 ip daddr 10.20.30.0/24 accept
         oifname "eth2" udp dport 53 accept
         ct state established,related accept
         ip saddr 192.168.10.100-192.168.10.200 tcp dport 993 jump MAILCHAIN
+        tcp dport 443 jump Cid905090X395009.0 comment "multi-object rule"
     }
     chain MAILCHAIN {
         ip daddr 212.82.101.24 accept
@@ -26,8 +28,22 @@ table inet filter {
         counter packets 0 bytes 0 log prefix "[nftables] RULE 42 ACCEPT " level info
         counter packets 0 bytes 0 accept
     }
+    chain Cid905090X395009.0 {
+        ip daddr 158.247.7.204 counter packets 0 bytes 0 jump In_RULE_13
+        ip daddr 158.247.7.205 counter packets 0 bytes 0 jump In_RULE_13
+    }
+    chain In_RULE_13 {
+        counter packets 0 bytes 0 log prefix "[nftables] RULE 13 ACCEPT " level info
+        counter packets 0 bytes 0 accept
+    }
     chain output {
         accept
+    }
+    # fwbuilder's compiler emits hook chains in upper case (INPUT, FORWARD,
+    # ...). They must be normalized into the standard chains. nft chain
+    # names are case-sensitive, so this coexists with "chain input" above.
+    chain INPUT {
+        ip saddr 192.168.8.0/24 accept comment "uppercase hook chain"
     }
 }
 
