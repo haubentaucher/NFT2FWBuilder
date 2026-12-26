@@ -34,6 +34,10 @@ jobs:
               m.parseString(f.read())
           print('XML is well formed')
           EOF
+      - name: Validate exported XML against fwbuilder.dtd
+        run: python3 tools/dtdcheck.py tools/fwbuilder.dtd test-output.fwb
+      - name: Validate golden sample against fwbuilder.dtd
+        run: python3 tools/dtdcheck.py tools/fwbuilder.dtd tools/sample.fwb
 
   build-macos:
     name: macOS 15 (clang, MacPorts Qt5)
@@ -55,3 +59,5 @@ jobs:
           qmake tests/test.pro -o Makefile.test
           make -f Makefile.test -j"$(sysctl -n hw.ncpu)"
           QT_QPA_PLATFORM=offscreen ./nft2fwbtest
+      - name: Validate exported XML against fwbuilder.dtd
+        run: python3 tools/dtdcheck.py tools/fwbuilder.dtd test-output.fwb

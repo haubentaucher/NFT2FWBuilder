@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE FWObjectDatabase SYSTEM "fwbuilder.dtd">
+<FWObjectDatabase xmlns="http://www.fwbuilder.org/1.0/" version="24" lastModified="1798242645" id="root">
+  <Library id="syslib000" name="Standard" comment="" color="#d2e0ef" ro="True">
+    <ObjectGroup id="stdid01" name="Objects" comment="" ro="True">
+      <ObjectGroup id="stdid02" name="Groups" comment="" ro="True"/>
+      <ObjectGroup id="stdid03" name="Hosts" comment="" ro="True"/>
+      <ObjectGroup id="stdid04" name="Networks" comment="" ro="True"/>
+      <ObjectGroup id="stdid05" name="Address Ranges" comment="" ro="True"/>
+      <IPv4 id="sysid0" name="Any" comment="Any IP Address" ro="True" address="0.0.0.0" netmask="0.0.0.0"/>
+    </ObjectGroup>
+    <ServiceGroup id="stdid14" name="Services" comment="" ro="True">
+      <IPService id="sysid1" name="Any" comment="Any IP Service" ro="True" protocol_num="0"/>
+    </ServiceGroup>
+    <IntervalGroup id="stdid20" name="Time" comment="" ro="True">
+      <Interval id="sysid2" name="Any" comment="Any Interval" ro="True" from_day="-1" from_hour="-1" from_minute="-1" from_month="-1" from_weekday="-1" from_year="-1" to_day="-1" to_hour="-1" to_minute="-1" to_month="-1" to_weekday="-1" to_year="-1"/>
+    </IntervalGroup>
+  </Library>
+  <Library id="user-lib-0001" name="User" comment="Imported by NFT2FWBuilder" color="#d2e0ef" ro="False">
+    <ObjectGroup id="user-obj-0001" name="Objects" comment="" ro="False">
+      <ObjectGroup id="user-obj-0002" name="Groups" comment="" ro="False"/>
+      <ObjectGroup id="user-obj-0003" name="Hosts" comment="" ro="False"/>
+      <ObjectGroup id="user-obj-0004" name="Networks" comment="" ro="False">
+        <IPv4 id="ipv4-000001" name="h-192.0.2.10" comment="" ro="False" address="192.0.2.10" netmask="255.255.255.255"/>
+        <IPv4 id="ipv4-000002" name="UNRESOLVED nft set 'bad_hosts' - complete this object!" comment="UNRESOLVED nft set 'bad_hosts' - complete this object!" ro="False" address="0.0.0.0" netmask="255.255.255.255"/>
+      </ObjectGroup>
+      <ObjectGroup id="user-obj-0005" name="Address Ranges" comment="" ro="False">
+        <AddressRange id="range-000001" name="range-192.0.2.100-192.0.2.200" comment="" ro="False" start_address="192.0.2.100" end_address="192.0.2.200"/>
+      </ObjectGroup>
+    </ObjectGroup>
+    <ServiceGroup id="user-svc-0001" name="Services" comment="" ro="False">
+      <TCPService id="tcp-000001" name="tcp 0-0:22" comment="" ro="False" src_range_start="0" src_range_end="0" dst_range_start="22" dst_range_end="22" urg_flag="False" ack_flag="False" psh_flag="False" rst_flag="False" syn_flag="False" fin_flag="False" urg_flag_mask="False" ack_flag_mask="False" psh_flag_mask="False" rst_flag_mask="False" syn_flag_mask="False" fin_flag_mask="False"/>
+      <UDPService id="udp-000001" name="udp 0-0:53" comment="" ro="False" src_range_start="0" src_range_end="0" dst_range_start="53" dst_range_end="53"/>
+      <ICMPService id="icmp-000001" name="icmp 8" comment="" ro="False" type="8" code="-1"/>
+      <TagService id="tag-000001" name="mark 100" comment="" ro="False" tagcode="100"/>
+    </ServiceGroup>
+    <Firewall id="user-fw-0001" host_OS="openwrt" inactive="False" lastCompiled="0" lastInstalled="0" lastModified="1798242645" platform="nftables" version="" name="einstein-ruleset" comment="Test" ro="False">
+      <NAT id="user-nat-0001" name="NAT" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="True">
+        <NATRule id="user-natrule-1" action="Translate" disabled="False" group="" position="0" comment="">
+          <OSrc neg="False">
+          <ObjectRef ref="sysid0"/>
+          </OSrc>
+          <ODst neg="False">
+          <ObjectRef ref="ipv4-000001"/>
+          </ODst>
+          <OSrv neg="False">
+          <ServiceRef ref="sysid1"/>
+          </OSrv>
+          <TSrc neg="False">
+            <ObjectRef ref="ipv4-000002"/>
+          </TSrc>
+          <TDst neg="False">
+            <ObjectRef ref="sysid0"/>
+          </TDst>
+          <TSrv neg="False">
+            <ServiceRef ref="sysid1"/>
+          </TSrv>
+          <ItfInb neg="False"/>
+          <ItfOutb neg="False"/>
+          <NATRuleOptions/>
+        </NATRule>
+        <RuleSetOptions/>
+      </NAT>
+      <Policy id="user-pol-filter-1" name="Policy" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="True">
+        <PolicyRule id="user-rule-filter-1" action="Accept" direction="Inbound" disabled="False" group="" log="True" position="0" comment="nft ct state: new,established">
+          <Src neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Src>
+          <Dst neg="False">
+          <ObjectRef ref="ipv4-000001"/>
+          <ObjectRef ref="range-000001"/>
+          </Dst>
+          <Srv neg="False">
+          <ServiceRef ref="tcp-000001"/>
+          </Srv>
+          <Itf neg="False">
+            <ObjectRef ref="user-iface-0001"/>
+          </Itf>
+          <When neg="False">
+            <IntervalRef ref="sysid2"/>
+          </When>
+          <PolicyRuleOptions>
+            <Option name="stateless">False</Option>
+          </PolicyRuleOptions>
+        </PolicyRule>
+        <PolicyRule id="user-rule-filter-2" action="Branch" direction="Both" disabled="False" group="" log="False" position="1" comment="">
+          <Src neg="True">
+          <ObjectRef ref="ipv4-000002"/>
+          </Src>
+          <Dst neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Dst>
+          <Srv neg="False">
+          <ServiceRef ref="sysid1"/>
+          </Srv>
+          <Itf neg="False">
+            <ObjectRef ref="sysid0"/>
+          </Itf>
+          <When neg="False">
+            <IntervalRef ref="sysid2"/>
+          </When>
+          <PolicyRuleOptions>
+            <Option name="branch_name">RULE_42</Option>
+          </PolicyRuleOptions>
+        </PolicyRule>
+        <RuleSetOptions/>
+      </Policy>
+      <Policy id="user-pol-filter-2" name="RULE_42" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="False">
+        <PolicyRule id="user-rule-filter-3" action="Accept" direction="Both" disabled="False" group="" log="False" position="0" comment="">
+          <Src neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Src>
+          <Dst neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Dst>
+          <Srv neg="False">
+          <ServiceRef ref="udp-000001"/>
+          </Srv>
+          <Itf neg="False">
+            <ObjectRef ref="sysid0"/>
+          </Itf>
+          <When neg="False">
+            <IntervalRef ref="sysid2"/>
+          </When>
+          <PolicyRuleOptions/>
+        </PolicyRule>
+        <RuleSetOptions/>
+      </Policy>
+      <Policy id="user-pol-mangle-1" name="Mangle" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="False">
+        <PolicyRule id="user-rule-mangle-1" action="Continue" direction="Inbound" disabled="False" group="" log="False" position="0" comment="">
+          <Src neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Src>
+          <Dst neg="False">
+          <ObjectRef ref="sysid0"/>
+          </Dst>
+          <Srv neg="False">
+          <ServiceRef ref="tag-000001"/>
+          </Srv>
+          <Itf neg="False">
+            <ObjectRef ref="sysid0"/>
+          </Itf>
+          <When neg="False">
+            <IntervalRef ref="sysid2"/>
+          </When>
+          <PolicyRuleOptions>
+            <Option name="ipt_mark">100</Option>
+            <Option name="ipt_mark_connections">True</Option>
+          </PolicyRuleOptions>
+        </PolicyRule>
+        <RuleSetOptions/>
+      </Policy>
+      <Routing id="user-routing-0001" name="Routing" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="True"><RuleSetOptions/></Routing>
+      <Interface id="user-iface-0001" bridgeport="False" dyn="False" label="wan0" mgmt="False" security_level="0" unnum="False" name="wan0" comment="" ro="False">
+        <IPv4 id="user-iface-0001-ip" name="wan0:ip" comment="" ro="False" address="203.0.113.1" netmask="255.255.255.0"/>
+        <InterfaceOptions>
+          <Option name="type">ethernet</Option>
+        </InterfaceOptions>
+      </Interface>
+      <Management address="0.0.0.0">
+        <SNMPManagement enabled="False" snmp_read_community="" snmp_write_community=""/>
+      </Management>
+      <FirewallOptions>
+        <Option name="accept_new_tcp_with_no_syn">False</Option>
+      </FirewallOptions>
+    </Firewall>
+  </Library>
+</FWObjectDatabase>

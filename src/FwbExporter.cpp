@@ -58,7 +58,7 @@ QString FwbExporter::exportFwb(const Model &model, const QString &fwNameOverride
     out += "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
     out += "<!DOCTYPE FWObjectDatabase SYSTEM \"fwbuilder.dtd\">\n";
     out += QString("<FWObjectDatabase xmlns=\"http://www.fwbuilder.org/1.0/\" "
-                   "version=\"24\" lastModified=\"%1\">\n")
+                   "version=\"24\" lastModified=\"%1\" id=\"root\">\n")
                .arg(QDateTime::currentDateTime().toSecsSinceEpoch());
     writeLibrary(out, m);
     out += "</FWObjectDatabase>\n";
@@ -79,9 +79,7 @@ void FwbExporter::writeLibrary(QString &out, const Model &m) const
     out += "    </ObjectGroup>\n";
     out += "    <ServiceGroup id=\"stdid14\" name=\"Services\" comment=\"\" ro=\"True\">\n";
     out += "      <IPService id=\"sysid1\" name=\"Any\" comment=\"Any IP Service\" "
-           "ro=\"True\" protocol_num=\"0\" frag=\"False\" short_frag=\"False\" "
-           "lsr=\"False\" ssr=\"False\" rr=\"False\" ts=\"False\" "
-           "dscp=\"False\" opt=\"False\"/>\n";
+           "ro=\"True\" protocol_num=\"0\"/>\n";
     out += "    </ServiceGroup>\n";
     out += "    <IntervalGroup id=\"stdid20\" name=\"Time\" comment=\"\" ro=\"True\">\n";
     out += "      <Interval id=\"sysid2\" name=\"Any\" comment=\"Any Interval\" "
@@ -140,8 +138,11 @@ void FwbExporter::writeObjects(QString &out, const Model &m) const
             out += QString("        <TCPService id=\"%1\" name=\"%2\" comment=\"\" "
                            "ro=\"False\" src_range_start=\"%3\" src_range_end=\"%4\" "
                            "dst_range_start=\"%5\" dst_range_end=\"%6\" "
-                           "urg=\"False\" ack=\"False\" psh=\"False\" rst=\"False\" "
-                           "syn=\"False\" fin=\"False\"/>\n")
+                           "urg_flag=\"False\" ack_flag=\"False\" psh_flag=\"False\" "
+                           "rst_flag=\"False\" syn_flag=\"False\" fin_flag=\"False\" "
+                           "urg_flag_mask=\"False\" ack_flag_mask=\"False\" "
+                           "psh_flag_mask=\"False\" rst_flag_mask=\"False\" "
+                           "syn_flag_mask=\"False\" fin_flag_mask=\"False\"/>\n")
                        .arg(o.id, esc(o.name)).arg(o.sp0).arg(o.sp1).arg(o.dp0).arg(o.dp1);
             break;
         case FwObject::UDPService:
@@ -300,12 +301,19 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
         writeNat(out, m);
     else
         out += "      <NAT id=\"user-nat-0001\" name=\"NAT\" comment=\"\" ro=\"False\" "
-               "ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" top_rule_set=\"True\"/>\n";
+               "ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" top_rule_set=\"True\">"
+               "<RuleSetOptions/></NAT>\n";
 
     writePolicy(out, m, "Policy", "filter", true);
 
     if (m.hasMangleRules())
         writePolicy(out, m, "Mangle", "mangle", false);
+
+    // fwbuilder requires a Routing ruleset on every Firewall (DTD content
+    // model: NAT*, Policy*, Routing, Interface*, Management?, FirewallOptions?)
+    out += "      <Routing id=\"user-routing-0001\" name=\"Routing\" comment=\"\" "
+           "ro=\"False\" ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" "
+           "top_rule_set=\"True\"><RuleSetOptions/></Routing>\n";
 
     // interfaces --------------------------------------------------------------
     int i = 0;
@@ -314,7 +322,7 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
         QString ifId = QString("user-iface-%1").arg(i, 4, 10, QChar('0'));
         out += QString("      <Interface id=\"%1\" bridgeport=\"False\" dyn=\"%2\" "
                        "label=\"%3\" mgmt=\"False\" security_level=\"%4\" "
-                       "unnumbered=\"%5\" unsupported=\"False\" name=\"%6\" "
+                       "unnum=\"%5\" name=\"%6\" "
                        "comment=\"\" ro=\"False\">\n")
                    .arg(ifId)
                    .arg(QString(f.dynamic ? "True" : "False"))
@@ -337,7 +345,7 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
 
     out += "      <Management address=\"0.0.0.0\">\n";
     out += "        <SNMPManagement enabled=\"False\" snmp_read_community=\"\" "
-           "snmp_write_community=\"\" status_version=\"1\" uptime=\"\"/>\n";
+           "snmp_write_community=\"\"/>\n";
     out += "      </Management>\n";
     out += "      <FirewallOptions>\n";
     out += "        <Option name=\"accept_new_tcp_with_no_syn\">False</Option>\n";
@@ -452,6 +460,7 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
             out += "          </PolicyRuleOptions>\n";
             out += "        </PolicyRule>\n";
         }
+        out += "        <RuleSetOptions/>\n";
         out += "      </Policy>\n";
     }
 }
@@ -465,7 +474,8 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
         if (r.table != "nat")
             continue;
         bool neg = false;
-        out += QString("        <NATRule id=\"user-natrule-%1\" disabled=\"False\" "
+        out += QString("        <NATRule id=\"user-natrule-%1\" action=\"Translate\" "
+                       "disabled=\"False\" "
                        "group=\"\" position=\"%2\" comment=\"%3\">\n")
                    .arg(++pos).arg(pos - 1).arg(esc(r.comment));
         out += "          <OSrc neg=\"False\">\n";
@@ -516,8 +526,11 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
             out += "            <ServiceRef ref=\"sysid1\"/>\n";
         }
         out += "          </TSrv>\n";
+        out += "          <ItfInb neg=\"False\"/>\n";
+        out += "          <ItfOutb neg=\"False\"/>\n";
         out += "          <NATRuleOptions/>\n";
         out += "        </NATRule>\n";
     }
+    out += "        <RuleSetOptions/>\n";
     out += "      </NAT>\n";
 }
