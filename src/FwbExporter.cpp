@@ -56,7 +56,7 @@ QString FwbExporter::exportFwb(const Model &model, const QString &fwNameOverride
 
     QString out;
     out += "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
-    out += "<!DOCTYPE FWObjectDatabase>\n";
+    out += "<!DOCTYPE FWObjectDatabase SYSTEM \"fwbuilder.dtd\">\n";
     out += QString("<FWObjectDatabase xmlns=\"http://www.fwbuilder.org/1.0/\" "
                    "version=\"24\" lastModified=\"%1\">\n")
                .arg(QDateTime::currentDateTime().toSecsSinceEpoch());
