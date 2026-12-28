@@ -156,7 +156,7 @@ void MainWindow::openImport()
         browse->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
         browse->setToolTip(tr("Browse..."));
         grid->addWidget(browse, row, 2);
-        connect(browse, &QToolButton::clicked, this, [this, &d, edit]() {
+        connect(browse, &QToolButton::clicked, this, [&d, edit]() {
             QString fn = QFileDialog::getOpenFileName(&d, tr("Select file"),
                                                      edit->text());
             if (!fn.isEmpty())
@@ -380,16 +380,16 @@ void MainWindow::loadInterfacesTab()
     m_loadingUi = false;
 }
 
-void MainWindow::ifaceItemChanged(int row, int column)
+void MainWindow::ifaceItemChanged(QTableWidgetItem *item)
 {
-    if (m_loadingUi || column != 0)
+    if (m_loadingUi)
         return;
+    if (!item || item->column() != 0)
+        return;
+    const int row = item->row();
     if (row < 0 || row >= m_model.ifaces.size())
         return;
-    QTableWidgetItem *it = m_ifaceTable->item(row, 0);
-    if (!it)
-        return;
-    m_model.ifaces[row].selected = (it->checkState() == Qt::Checked);
+    m_model.ifaces[row].selected = (item->checkState() == Qt::Checked);
     refreshIssues();
 }
 

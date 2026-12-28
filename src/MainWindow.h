@@ -11,6 +11,7 @@
 
 class QTreeWidget;
 class QTableWidget;
+class QTableWidgetItem;
 class QPlainTextEdit;
 class QTabWidget;
 class QLineEdit;
@@ -33,7 +34,7 @@ private slots:
     void editInterface();
     void editObject();
     void updateSelectedDetail();
-    void ifaceItemChanged(int row, int column);
+    void ifaceItemChanged(QTableWidgetItem *item);
 
 private:
     void buildUi();

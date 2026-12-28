@@ -292,7 +292,7 @@ QString FwbExporter::ifaceId(const QString &name) const
     return m_ifaceIds.value(name);
 }
 
-void FwbExporter::buildIfaceIds(const Model &m)
+void FwbExporter::buildIfaceIds(const Model &m) const
 {
     m_ifaceIds.clear();
     int i = 0;

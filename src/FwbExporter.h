@@ -35,7 +35,7 @@ private:
     // Stable fwbuilder object id for a selected interface ("" if the
     // interface is not exported). Filled by writeFirewall.
     QString ifaceId(const QString &name) const;
-    void buildIfaceIds(const Model &m);
+    void buildIfaceIds(const Model &m) const;
     static const char *actionToFwb(const QString &a);
 
     mutable QHash<QString, QString> m_ifaceIds;
