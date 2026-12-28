@@ -10,6 +10,8 @@
 
 #include "model.h"
 
+#include <QHash>
+
 class FwbExporter
 {
 public:
@@ -26,10 +28,17 @@ private:
     void writePolicy(QString &out, const Model &m, const QString &rsName,
                      const QString &table, bool topRuleSet) const;
     void writeNat(QString &out, const Model &m) const;
+    void writeRouting(QString &out, const Model &m) const;
     QString srcOrDstRefs(const Model &m, const QStringList &items, bool any,
                          bool &neg) const;
     QString srvRefs(const Model &m, const NftRule &r) const;
+    // Stable fwbuilder object id for a selected interface ("" if the
+    // interface is not exported). Filled by writeFirewall.
+    QString ifaceId(const QString &name) const;
+    void buildIfaceIds(const Model &m);
     static const char *actionToFwb(const QString &a);
+
+    mutable QHash<QString, QString> m_ifaceIds;
 };
 
 #endif // FWBEXPORTER_H

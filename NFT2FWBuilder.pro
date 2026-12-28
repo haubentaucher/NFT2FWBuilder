@@ -11,11 +11,13 @@ SOURCES += \
     src/main.cpp \
     src/model.cpp \
     src/NftParser.cpp \
+    src/IpConfigParser.cpp \
     src/FwbExporter.cpp \
     src/MainWindow.cpp
 
 HEADERS += \
     src/model.h \
     src/NftParser.h \
+    src/IpConfigParser.h \
     src/FwbExporter.h \
     src/MainWindow.h

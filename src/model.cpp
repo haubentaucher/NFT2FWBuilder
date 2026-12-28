@@ -205,6 +205,25 @@ QStringList Model::issues() const
                        .arg(r.chain, r.raw.left(120));
         for (const QString &t : r.unknownTokens)
             out << QString("Unsupported element '%1' in rule: %2").arg(t, r.raw.left(120));
+        const QStringList refs{r.iifname, r.oifname};
+        for (const QString &n : refs) {
+            const int ix = ifaceIndex(n);
+            if (!n.isEmpty() && ix >= 0 && !ifaces[ix].selected)
+                out << QString("Interface '%1' is used by rules but not "
+                               "selected for the firewall.").arg(n);
+        }
+    }
+    for (const RouteEntry &r : routes) {
+        if (!r.dev.isEmpty()) {
+            const int ix = ifaceIndex(r.dev);
+            if (ix < 0)
+                out << QString("Route '%1' uses unknown interface '%2'.")
+                           .arg(r.raw.left(60), r.dev);
+            else if (!ifaces[ix].selected)
+                out << QString("Route '%1' uses interface '%2' that is not "
+                               "selected for the firewall.")
+                           .arg(r.raw.left(60), r.dev);
+        }
     }
     if (rules.isEmpty())
         out << "No rules imported yet. Open an nftables ruleset first.";

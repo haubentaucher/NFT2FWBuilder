@@ -17,6 +17,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,13 +27,16 @@
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
 #include "FwbExporter.h"
+#include "IpConfigParser.h"
 #include "NftParser.h"
 
 MainWindow::MainWindow()
@@ -46,9 +50,9 @@ MainWindow::MainWindow()
 void MainWindow::buildUi()
 {
     QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
-    QAction *openAct = fileMenu->addAction(tr("&Open nftables ruleset..."));
+    QAction *openAct = fileMenu->addAction(tr("&Import..."));
     openAct->setShortcut(QKeySequence::Open);
-    connect(openAct, &QAction::triggered, this, &MainWindow::openRuleset);
+    connect(openAct, &QAction::triggered, this, &MainWindow::openImport);
     QAction *fwAct = fileMenu->addAction(tr("Firewall &properties..."));
     connect(fwAct, &QAction::triggered, this, &MainWindow::firewallProperties);
     QAction *exportAct = fileMenu->addAction(tr("&Export fwbuilder file..."));
@@ -93,16 +97,20 @@ void MainWindow::buildUi()
     QWidget *ifacePage = new QWidget;
     QVBoxLayout *fl = new QVBoxLayout(ifacePage);
     fl->addWidget(new QLabel(tr(
-        "Interfaces found in the ruleset. fwbuilder needs an IP address "
-        "per interface (or dynamic/unnumbered/bridge port).")));
+        "Interfaces found in the ruleset and in the \"ip a\" output. "
+        "Tick the ones that belong to the firewall; \"ip a\" shows more "
+        "interfaces than the ruleset references.")));
     m_ifaceTable = new QTableWidget(ifacePage);
-    m_ifaceTable->setColumnCount(5);
+    m_ifaceTable->setColumnCount(7);
     m_ifaceTable->setHorizontalHeaderLabels(
-        {tr("Name"), tr("Address"), tr("Netmask"), tr("Security level"), tr("Flags")});
+        {tr("Use"), tr("Name"), tr("Kind"), tr("Address"), tr("Netmask"),
+         tr("Security level"), tr("Flags")});
     m_ifaceTable->horizontalHeader()->setStretchLastSection(true);
     m_ifaceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     connect(m_ifaceTable, &QTableWidget::cellDoubleClicked,
             this, [this](int, int) { editInterface(); });
+    connect(m_ifaceTable, &QTableWidget::itemChanged,
+            this, &MainWindow::ifaceItemChanged);
     fl->addWidget(m_ifaceTable);
     m_tabs->addTab(ifacePage, tr("Interfaces"));
 
@@ -134,31 +142,100 @@ void MainWindow::buildUi()
     split->setSizes(sizes);
 }
 
-void MainWindow::openRuleset()
+void MainWindow::openImport()
 {
-    QString fn = QFileDialog::getOpenFileName(this, tr("Open nftables ruleset"),
-                                              QString(),
-                                              tr("nftables files (*.nft *.rules *.conf);;All files (*)"));
-    if (fn.isEmpty())
+    QDialog d(this);
+    d.setWindowTitle(tr("Import sources"));
+    QGridLayout *grid = new QGridLayout(&d);
+
+    auto addRow = [&](int row, const QString &label, QLineEdit *edit) {
+        grid->addWidget(new QLabel(label, &d), row, 0);
+        edit->setMinimumWidth(360);
+        grid->addWidget(edit, row, 1);
+        QToolButton *browse = new QToolButton(&d);
+        browse->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+        browse->setToolTip(tr("Browse..."));
+        grid->addWidget(browse, row, 2);
+        connect(browse, &QToolButton::clicked, this, [this, &d, edit]() {
+            QString fn = QFileDialog::getOpenFileName(&d, tr("Select file"),
+                                                     edit->text());
+            if (!fn.isEmpty())
+                edit->setText(fn);
+        });
+    };
+
+    QLineEdit *ruleset = new QLineEdit(m_rulesetPath, &d);
+    QLineEdit *ipA = new QLineEdit(m_ipAPath, &d);
+    QLineEdit *ipRoute = new QLineEdit(m_ipRoutePath, &d);
+    addRow(0, tr("nftables ruleset:"), ruleset);
+    addRow(1, tr("\"ip a\" output:"), ipA);
+    addRow(2, tr("\"ip route\" output:"), ipRoute);
+    QLabel *hint = new QLabel(
+        tr("The ruleset is required; the other two files are optional and "
+           "fill in interface addresses and the routing table."), &d);
+    hint->setWordWrap(true);
+    grid->addWidget(hint, 3, 0, 1, 3);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
+                                               QDialogButtonBox::Cancel, &d);
+    connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    grid->addWidget(bb, 4, 0, 1, 3);
+    if (d.exec() != QDialog::Accepted)
         return;
-    QFile f(fn);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, tr("Error"), tr("Cannot open %1").arg(fn));
+    if (ruleset->text().trimmed().isEmpty()) {
+        QMessageBox::information(this, tr("Import"), tr("No ruleset file given."));
         return;
     }
-    QString text = QString::fromUtf8(f.readAll());
-    f.close();
+    m_rulesetPath = ruleset->text().trimmed();
+    m_ipAPath = ipA->text().trimmed();
+    m_ipRoutePath = ipRoute->text().trimmed();
 
+    auto readFile = [this](const QString &fn, QString *text) -> bool {
+        QFile f(fn);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            QMessageBox::warning(this, tr("Error"),
+                                 tr("Cannot open %1").arg(fn));
+            return false;
+        }
+        *text = QString::fromUtf8(f.readAll());
+        f.close();
+        return true;
+    };
+
+    QString text;
+    if (!readFile(m_rulesetPath, &text))
+        return;
     m_model = Model();
-    m_openFile = fn;
+    m_model.fwName = QFileInfo(m_rulesetPath).completeBaseName();
     QStringList errors;
     int n = NftParser().parse(text, m_model, errors);
-    m_model.fwName = QFileInfo(fn).completeBaseName();
+
+    int ifacesWithAddr = 0;
+    if (!m_ipAPath.isEmpty()) {
+        QString ipText;
+        if (!readFile(m_ipAPath, &ipText))
+            return;
+        QStringList ipErrors;
+        ifacesWithAddr = IpConfigParser().parseAddr(ipText, m_model, ipErrors);
+        errors += ipErrors;
+    }
+    int routeCount = 0;
+    if (!m_ipRoutePath.isEmpty()) {
+        QString rText;
+        if (!readFile(m_ipRoutePath, &rText))
+            return;
+        QStringList rErrors;
+        routeCount = IpConfigParser().parseRoutes(rText, m_model, rErrors);
+        errors += rErrors;
+    }
     loadModelToUi();
     QMessageBox::information(this, tr("Import"),
-                             tr("Imported %1 rule(s).\n\nNotes:\n%2")
-                                 .arg(n)
-                                 .arg(errors.isEmpty() ? tr("(none)") : errors.join("\n")));
+        tr("Imported %1 rule(s), %2 interface address(es), %3 route(s).\n\n"
+           "Notes:\n%4")
+            .arg(n)
+            .arg(ifacesWithAddr)
+            .arg(routeCount)
+            .arg(errors.isEmpty() ? tr("(none)") : errors.join("\n")));
 }
 
 void MainWindow::firewallProperties()
@@ -278,20 +355,42 @@ void MainWindow::loadRulesTree()
 
 void MainWindow::loadInterfacesTab()
 {
+    m_loadingUi = true;
     m_ifaceTable->setRowCount(m_model.ifaces.size());
     for (int i = 0; i < m_model.ifaces.size(); ++i) {
         const IfaceInfo &f = m_model.ifaces[i];
-        m_ifaceTable->setItem(i, 0, new QTableWidgetItem(f.name));
-        m_ifaceTable->setItem(i, 1, new QTableWidgetItem(f.address));
-        m_ifaceTable->setItem(i, 2, new QTableWidgetItem(f.netmask));
-        m_ifaceTable->setItem(i, 3,
+        QTableWidgetItem *use = new QTableWidgetItem;
+        use->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled |
+                      Qt::ItemIsSelectable);
+        use->setCheckState(f.selected ? Qt::Checked : Qt::Unchecked);
+        use->setToolTip(tr("Include this interface in the firewall"));
+        m_ifaceTable->setItem(i, 0, use);
+        m_ifaceTable->setItem(i, 1, new QTableWidgetItem(f.name));
+        m_ifaceTable->setItem(i, 2, new QTableWidgetItem(f.kind));
+        m_ifaceTable->setItem(i, 3, new QTableWidgetItem(f.address));
+        m_ifaceTable->setItem(i, 4, new QTableWidgetItem(f.netmask));
+        m_ifaceTable->setItem(i, 5,
             new QTableWidgetItem(QString::number(f.securityLevel)));
         QString flags;
         if (f.dynamic) flags += "dyn ";
         if (f.unnumbered) flags += "unnum ";
         if (f.bridgePort) flags += "bridge";
-        m_ifaceTable->setItem(i, 4, new QTableWidgetItem(flags.trimmed()));
+        m_ifaceTable->setItem(i, 6, new QTableWidgetItem(flags.trimmed()));
     }
+    m_loadingUi = false;
+}
+
+void MainWindow::ifaceItemChanged(int row, int column)
+{
+    if (m_loadingUi || column != 0)
+        return;
+    if (row < 0 || row >= m_model.ifaces.size())
+        return;
+    QTableWidgetItem *it = m_ifaceTable->item(row, 0);
+    if (!it)
+        return;
+    m_model.ifaces[row].selected = (it->checkState() == Qt::Checked);
+    refreshIssues();
 }
 
 static QString typeToString(FwObject::Type t)
@@ -396,6 +495,8 @@ void MainWindow::editInterface()
     unnum->setChecked(f.unnumbered);
     QCheckBox *bridge = new QCheckBox(tr("bridge port"), &d);
     bridge->setChecked(f.bridgePort);
+    QCheckBox *use = new QCheckBox(tr("use for firewall"), &d);
+    use->setChecked(f.selected);
     form->addRow(tr("Interface name:"), name);
     form->addRow(tr("Label:"), label);
     form->addRow(tr("IPv4 address:"), addr);
@@ -404,6 +505,7 @@ void MainWindow::editInterface()
     form->addRow(QString(), dyn);
     form->addRow(QString(), unnum);
     form->addRow(QString(), bridge);
+    form->addRow(QString(), use);
     QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
                                                QDialogButtonBox::Cancel, &d);
     connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
@@ -418,6 +520,7 @@ void MainWindow::editInterface()
         f.dynamic = dyn->isChecked();
         f.unnumbered = unnum->isChecked();
         f.bridgePort = bridge->isChecked();
+        f.selected = use->isChecked();
         loadModelToUi();
     }
 }

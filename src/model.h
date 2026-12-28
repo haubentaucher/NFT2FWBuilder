@@ -88,8 +88,22 @@ struct IfaceInfo
     bool dynamic = false;
     bool unnumbered = false;
     bool bridgePort = false;
+    bool selected = true;       // include this interface in the firewall export
+    QString kind;               // from "ip a": ethernet/loopback/tunnel/bridge/vlan/other
     bool placeholder() const { return address.isEmpty() && !dynamic && !unnumbered && !bridgePort; }
 };
+
+// ---------------------------------------------------------------------------
+// Route from "ip route" output
+// ---------------------------------------------------------------------------
+struct RouteEntry
+{
+    QString dst;                // CIDR; "default" or bare IP allowed
+    QString gateway;            // empty for connected ("scope link") routes
+    QString dev;                // outgoing interface name
+    QString raw;                // original line
+};
+
 
 // ---------------------------------------------------------------------------
 // Whole import project
@@ -105,6 +119,7 @@ public:
     QList<NftRule> rules;
     QList<FwObject> objects;
     QList<IfaceInfo> ifaces;
+    QList<RouteEntry> routes;   // from "ip route" output
 
     // id helpers ------------------------------------------------------------
     QString newId();
@@ -129,6 +144,7 @@ public:
     bool hasNatRules() const;
     bool hasMangleRules() const;
     bool hasFilterRules() const;
+    bool hasRoutes() const { return !routes.isEmpty(); }
 
 };
 

@@ -287,8 +287,27 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
     return s;
 }
 
+QString FwbExporter::ifaceId(const QString &name) const
+{
+    return m_ifaceIds.value(name);
+}
+
+void FwbExporter::buildIfaceIds(const Model &m)
+{
+    m_ifaceIds.clear();
+    int i = 0;
+    for (const IfaceInfo &f : m.ifaces) {
+        if (!f.selected)
+            continue;
+        ++i;
+        m_ifaceIds.insert(f.name,
+                          QString("user-iface-%1").arg(i, 4, 10, QChar('0')));
+    }
+}
+
 void FwbExporter::writeFirewall(QString &out, const Model &m) const
 {
+    buildIfaceIds(m);
     QString fwId = "user-fw-0001";
     out += QString("    <Firewall id=\"%1\" host_OS=\"%2\" inactive=\"False\" "
                    "lastCompiled=\"0\" lastInstalled=\"0\" lastModified=\"%3\" "
@@ -311,13 +330,13 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
 
     // fwbuilder requires a Routing ruleset on every Firewall (DTD content
     // model: NAT*, Policy*, Routing, Interface*, Management?, FirewallOptions?)
-    out += "      <Routing id=\"user-routing-0001\" name=\"Routing\" comment=\"\" "
-           "ro=\"False\" ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" "
-           "top_rule_set=\"True\"><RuleSetOptions/></Routing>\n";
+    writeRouting(out, m);
 
-    // interfaces --------------------------------------------------------------
+    // interfaces (only the ones selected for this firewall) -----------------
     int i = 0;
     for (const IfaceInfo &f : m.ifaces) {
+        if (!f.selected)
+            continue;
         ++i;
         QString ifId = QString("user-iface-%1").arg(i, 4, 10, QChar('0'));
         out += QString("      <Interface id=\"%1\" bridgeport=\"False\" dyn=\"%2\" "
@@ -427,14 +446,11 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
             out += "          </Srv>\n";
             out += "          <Itf neg=\"False\">\n";
             if (!r.iifname.isEmpty() || !r.oifname.isEmpty()) {
-                int ix = m.ifaceIndex(r.iifname.isEmpty() ? r.oifname : r.iifname);
-                if (ix >= 0)
-                    out += QString("            <ObjectRef ref=\"user-iface-%1\"/>\n")
-                               .arg(ix + 1, 4, 10, QChar('0'));
-                else
-                    out += "            <ObjectRef ref=\"sysid0\"/>\n";
-            } else {
-                out += "            <ObjectRef ref=\"sysid0\"/>\n";
+                const QString refId = ifaceId(r.iifname.isEmpty() ? r.oifname
+                                                                  : r.iifname);
+                if (!refId.isEmpty())
+                    out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(refId);
+                // not selected / unknown: leave Itf empty (= any interface)
             }
             out += "          </Itf>\n";
             out += "          <When neg=\"False\">\n";
@@ -496,10 +512,11 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
             QString id = const_cast<Model&>(m).findOrCreateIPv4(bare, mask);
             out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(id);
         } else if (r.action == "masquerade") {
-            int ix = m.ifaceIndex(r.oifname);
-            if (ix < 0) ix = 0;
-            out += QString("            <ObjectRef ref=\"user-iface-%1\"/>\n")
-                       .arg(ix + 1, 4, 10, QChar('0'));
+            const QString refId = ifaceId(r.oifname);
+            if (!refId.isEmpty())
+                out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(refId);
+            else
+                out += "            <ObjectRef ref=\"sysid0\"/>\n";
         } else {
             out += "            <ObjectRef ref=\"sysid0\"/>\n";
         }
@@ -533,4 +550,47 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
     }
     out += "        <RuleSetOptions/>\n";
     out += "      </NAT>\n";
+}
+
+void FwbExporter::writeRouting(QString &out, const Model &m) const
+{
+    out += "      <Routing id=\"user-routing-0001\" name=\"Routing\" comment=\"\" "
+           "ro=\"False\" ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" "
+           "top_rule_set=\"True\">\n";
+    int pos = 0;
+    for (const RouteEntry &r : m.routes) {
+        QString dstRef = "sysid0";          // "default" -> Any
+        if (r.dst != "default") {
+            QString bare, mask = cidrToNetmask(r.dst, bare);
+            if (mask.isEmpty()) {
+                bare = r.dst;
+                mask = "255.255.255.255";
+            }
+            dstRef = const_cast<Model &>(m).findOrCreateIPv4(bare, mask);
+        }
+        QString gtwRef;
+        if (!r.gateway.isEmpty())
+            gtwRef = const_cast<Model &>(m).findOrCreateIPv4(r.gateway,
+                                                             "255.255.255.255");
+        out += QString("        <RoutingRule id=\"user-rroute-%1\" disabled=\"False\" "
+                       "position=\"%2\" comment=\"ip route: %3\" group=\"\">\n")
+                   .arg(pos + 1).arg(pos).arg(esc(r.raw));
+        out += QString("          <RDst neg=\"False\">\n"
+                       "            <ObjectRef ref=\"%1\"/>\n"
+                       "          </RDst>\n").arg(dstRef);
+        out += "          <RGtw neg=\"False\">\n";
+        if (!gtwRef.isEmpty())
+            out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(gtwRef);
+        out += "          </RGtw>\n";
+        out += "          <RItf neg=\"False\">\n";
+        const QString itfRef = ifaceId(r.dev);
+        if (!itfRef.isEmpty())
+            out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(itfRef);
+        out += "          </RItf>\n";
+        out += "          <RoutingRuleOptions/>\n";
+        out += "        </RoutingRule>\n";
+        ++pos;
+    }
+    out += "        <RuleSetOptions/>\n";
+    out += "      </Routing>\n";
 }

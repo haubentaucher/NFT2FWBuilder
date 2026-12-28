@@ -25,6 +25,7 @@
         <IPv4 id="ipv4-000002" name="UNRESOLVED nft set 'bad_hosts' - complete this object!" comment="UNRESOLVED nft set 'bad_hosts' - complete this object!" ro="False" address="0.0.0.0" netmask="255.255.255.255"/>
       </ObjectGroup>
       <ObjectGroup id="user-obj-0005" name="Address Ranges" comment="" ro="False">
+        <IPv4 id="ipv4-000003" name="h-203.0.113.254" comment="" ro="False" address="203.0.113.254" netmask="255.255.255.255"/>
         <AddressRange id="range-000001" name="range-192.0.2.100-192.0.2.200" comment="" ro="False" start_address="192.0.2.100" end_address="192.0.2.200"/>
       </ObjectGroup>
     </ObjectGroup>
@@ -150,7 +151,21 @@
         </PolicyRule>
         <RuleSetOptions/>
       </Policy>
-      <Routing id="user-routing-0001" name="Routing" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="True"><RuleSetOptions/></Routing>
+      <Routing id="user-routing-0001" name="Routing" comment="" ro="False" ipv4_rule_set="False" ipv6_rule_set="False" top_rule_set="True">
+        <RoutingRule id="user-rroute-1" disabled="False" position="0" comment="ip route: default via 203.0.113.254 dev wan0" group="">
+          <RDst neg="False">
+            <ObjectRef ref="sysid0"/>
+          </RDst>
+          <RGtw neg="False">
+            <ObjectRef ref="ipv4-000003"/>
+          </RGtw>
+          <RItf neg="False">
+            <ObjectRef ref="user-iface-0001"/>
+          </RItf>
+          <RoutingRuleOptions/>
+        </RoutingRule>
+        <RuleSetOptions/>
+      </Routing>
       <Interface id="user-iface-0001" bridgeport="False" dyn="False" label="wan0" mgmt="False" security_level="0" unnum="False" name="wan0" comment="" ro="False">
         <IPv4 id="user-iface-0001-ip" name="wan0:ip" comment="" ro="False" address="203.0.113.1" netmask="255.255.255.0"/>
         <InterfaceOptions>

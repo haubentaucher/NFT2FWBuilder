@@ -25,7 +25,7 @@ public:
     MainWindow();
 
 private slots:
-    void openRuleset();
+    void openImport();
     void exportFwb();
     void firewallProperties();
     void issueDoubleClicked(int row, int column);
@@ -33,6 +33,7 @@ private slots:
     void editInterface();
     void editObject();
     void updateSelectedDetail();
+    void ifaceItemChanged(int row, int column);
 
 private:
     void buildUi();
@@ -42,7 +43,9 @@ private:
     void loadObjectsTab();
 
     Model m_model;
-    QString m_openFile;
+    QString m_rulesetPath;
+    QString m_ipAPath;
+    QString m_ipRoutePath;
 
     QTreeWidget *m_rulesTree = nullptr;
     QPlainTextEdit *m_detail = nullptr;
@@ -50,6 +53,7 @@ private:
     QTabWidget *m_tabs = nullptr;
     QTableWidget *m_ifaceTable = nullptr;
     QTableWidget *m_objTable = nullptr;
+    bool m_loadingUi = false;
 };
 
 #endif // MAINWINDOW_H

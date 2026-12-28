@@ -81,9 +81,15 @@ CI runs this on Debian 13 (container) and macOS 15 on every push.
 
 ## Usage
 
-1. Save your ruleset: `nft list ruleset > myfw.nft`
-2. File > Open nftables ruleset... and select the file
-3. Work through the Issues tab (interface addresses, named sets)
+1. Save your sources: `nft list ruleset > myfw.nft`, `ip a > ip-a.txt`,
+   `ip route > ip-route.txt`
+2. File > Import... and enter the three file names (only the ruleset is
+   required; the other two fill in interface addresses and the routing
+   table). Each field has a browse button.
+3. Work through the Issues tab (interface addresses, named sets). In the
+   Interfaces tab, tick the interfaces that belong to the firewall - the
+   `ip a` output usually lists more interfaces (loopback, unused NICs,
+   tunnels) than the ruleset references.
 4. Optionally adjust firewall properties
 5. File > Export fwbuilder file...
 6. In fwbuilder: open the exported `.fwb`, check the object tree and compile
@@ -91,6 +97,10 @@ CI runs this on Debian 13 (container) and macOS 15 on every push.
 ## Limitations / roadmap
 
 * nft named sets are imported as placeholder network objects to be completed
+* `ip a` output fills interface addresses, netmasks and kinds; `ip route`
+  output is exported as fwbuilder Routing rules (connected routes get an
+  empty gateway). Interfaces unticked in the Interfaces tab are not
+  exported.
 * `jump`/`goto` to user-defined chains is exported as fwbuilder Branch action
   with a matching named ruleset
 * chains produced by fwbuilder's own nftables compiler are folded back into

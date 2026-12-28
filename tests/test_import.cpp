@@ -10,6 +10,7 @@
 #include <QSet>
 
 #include "../src/NftParser.h"
+#include "../src/IpConfigParser.h"
 #include "../src/FwbExporter.h"
 
 static int failures = 0;
@@ -82,6 +83,43 @@ int main(int argc, char **argv)
     check(lo, "interface lo detected");
     check(eth1, "interface eth1 detected");
 
+    // "ip a" and "ip route" import -------------------------------------------------
+    {
+        QFile ipa("examples/ip-a.txt");
+        if (!ipa.open(QIODevice::ReadOnly | QIODevice::Text))
+            qWarning() << "cannot open examples/ip-a.txt";
+        else {
+            const QString ipText = QString::fromUtf8(ipa.readAll());
+            const int nAddr = IpConfigParser().parseAddr(ipText, m, errors);
+            check(nAddr >= 5, "ip a addresses parsed");
+        }
+        QFile ipr("examples/ip-route.txt");
+        if (!ipr.open(QIODevice::ReadOnly | QIODevice::Text))
+            qWarning() << "cannot open examples/ip-route.txt";
+        else {
+            const QString rText = QString::fromUtf8(ipr.readAll());
+            const int nRoutes = IpConfigParser().parseRoutes(rText, m, errors);
+            check(nRoutes == 6, "ip route entries parsed");
+        }
+        bool eth1Addr = false, tunKind = false, loSec = false;
+        for (const IfaceInfo &i : m.ifaces) {
+            if (i.name == "eth1" && i.address == "192.168.10.1" &&
+                i.netmask == "255.255.255.0")
+                eth1Addr = true;
+            if (i.name == "tun0" && i.kind == "tunnel" && i.unnumbered)
+                tunKind = true;
+            if (i.name == "lo" && i.securityLevel == 100)
+                loSec = true;
+        }
+        check(eth1Addr, "eth1 address/netmask from ip a");
+        check(tunKind, "tun0 detected as tunnel (unnumbered)");
+        check(loSec, "loopback security level 100");
+        // deselect tun0: it must not be exported
+        for (IfaceInfo &i : m.ifaces)
+            if (i.name == "tun0")
+                i.selected = false;
+    }
+
     // fwbuilder branch chains must be resolved into plain rules
     {
         bool logResolved = false, cidResolved = false, orphanChainLeft = false,
@@ -129,6 +167,11 @@ int main(int argc, char **argv)
           "jump exported as Branch action");
     check(xml.contains("start_address=") && xml.contains("192.168.10.100"),
           "address range exported");
+    check(xml.contains("<RoutingRule"), "routing rules exported");
+    check(xml.contains("comment=\"ip route: default via 203.0.113.254 dev eth0\""),
+          "default route exported with original line as comment");
+    check(!xml.contains("10.99.0.2"), "deselected interface tun0 not exported");
+    check(xml.contains("<RItf neg=\"False\">"), "routing rule interface element");
 
     // critical: every referenced id must be defined in the document
     {
