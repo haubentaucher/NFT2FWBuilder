@@ -415,6 +415,7 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
                    .arg(table).arg(rsNo).arg(esc(rs.name))
                    .arg((topRuleSet && rs.name == rsName) ? "True" : "False");
         int rpos = 0;
+        QSet<QString> seenRules;   // skip rules that export identically
         for (const NftRule *rp : rs.rules) {
             const NftRule &r = *rp;
             bool neg = false;
@@ -430,57 +431,67 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
                 if (r.chain == "input") direction = "Inbound";
                 else if (r.chain == "output") direction = "Outbound";
             }
-            out += QString("        <PolicyRule id=\"%1\" action=\"%2\" "
-                           "direction=\"%3\" disabled=\"False\" group=\"\" "
-                           "log=\"%4\" position=\"%5\" comment=\"%6\">\n")
-                       .arg(ruleId)
-                       .arg(r.action == "mark" ? "Continue" : actionToFwb(r.action))
-                       .arg(direction)
-                       .arg(r.log ? "True" : "False")
-                       .arg(rpos++)
-                       .arg(esc(ruleComment));
+            QString block;
+            block += QString("        <PolicyRule id=\"%1\" action=\"%2\" "
+                             "direction=\"%3\" disabled=\"False\" group=\"\" "
+                             "log=\"%4\" position=\"%5\" comment=\"%6\">\n")
+                         .arg(ruleId)
+                         .arg(r.action == "mark" ? "Continue" : actionToFwb(r.action))
+                         .arg(direction)
+                         .arg(r.log ? "True" : "False")
+                         .arg(rpos)
+                         .arg(esc(ruleComment));
             neg = r.negSrc;
-            out += "          <Src neg=\"" + QString(r.negSrc ? "True" : "False") + "\">\n";
-            out += srcOrDstRefs(m, r.srcAddrs, true, neg);
-            out += "          </Src>\n";
+            block += "          <Src neg=\"" + QString(r.negSrc ? "True" : "False") + "\">\n";
+            block += srcOrDstRefs(m, r.srcAddrs, true, neg);
+            block += "          </Src>\n";
             neg = r.negDst;
-            out += "          <Dst neg=\"" + QString(r.negDst ? "True" : "False") + "\">\n";
-            out += srcOrDstRefs(m, r.dstAddrs, true, neg);
-            out += "          </Dst>\n";
-            out += "          <Srv neg=\"False\">\n";
-            out += srvRefs(m, r);
-            out += "          </Srv>\n";
-            out += "          <Itf neg=\"False\">\n";
+            block += "          <Dst neg=\"" + QString(r.negDst ? "True" : "False") + "\">\n";
+            block += srcOrDstRefs(m, r.dstAddrs, true, neg);
+            block += "          </Dst>\n";
+            block += "          <Srv neg=\"False\">\n";
+            block += srvRefs(m, r);
+            block += "          </Srv>\n";
+            block += "          <Itf neg=\"False\">\n";
             if (!r.iifname.isEmpty() || !r.oifname.isEmpty()) {
                 const QString refId = ifaceId(r.iifname.isEmpty() ? r.oifname
                                                                   : r.iifname);
                 if (!refId.isEmpty())
-                    out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(refId);
+                    block += QString("            <ObjectRef ref=\"%1\"/>\n").arg(refId);
                 // not selected / unknown: leave Itf empty (= any interface)
             }
-            out += "          </Itf>\n";
-            out += "          <When neg=\"False\">\n";
-            out += "            <IntervalRef ref=\"sysid2\"/>\n";
-            out += "          </When>\n";
-            out += "          <PolicyRuleOptions>\n";
+            block += "          </Itf>\n";
+            block += "          <When neg=\"False\">\n";
+            block += "            <IntervalRef ref=\"sysid2\"/>\n";
+            block += "          </When>\n";
+            block += "          <PolicyRuleOptions>\n";
             if (r.action == "jump" && !r.jumpTarget.isEmpty()) {
-                out += QString("            <Option name=\"branch_name\">%1</Option>\n")
-                           .arg(esc(r.jumpTarget));
+                block += QString("            <Option name=\"branch_name\">%1</Option>\n")
+                             .arg(esc(r.jumpTarget));
             }
             if (r.action == "reject") {
-                out += "            <Option name=\"action_on_reject\">ICMP "
-                       "port unreachable</Option>\n";
+                block += "            <Option name=\"action_on_reject\">ICMP "
+                         "port unreachable</Option>\n";
             }
             if (r.action == "mark" && r.markSet >= 0) {
-                out += QString("            <Option name=\"ipt_mark\">%1</Option>\n")
-                           .arg(r.markSet);
+                block += QString("            <Option name=\"ipt_mark\">%1</Option>\n")
+                             .arg(r.markSet);
                 if (r.markConn)
-                    out += "            <Option name=\"ipt_mark_connections\">True</Option>\n";
+                    block += "            <Option name=\"ipt_mark_connections\">True</Option>\n";
             }
             if (r.proto == "tcp")
-                out += "            <Option name=\"stateless\">False</Option>\n";
-            out += "          </PolicyRuleOptions>\n";
-            out += "        </PolicyRule>\n";
+                block += "            <Option name=\"stateless\">False</Option>\n";
+            block += "          </PolicyRuleOptions>\n";
+            block += "        </PolicyRule>\n";
+            // duplicate check on the exported content (id/position stripped)
+            QString sig = block;
+            sig.remove(QRegularExpression("id=\"[^\"]*\""))
+               .remove(QRegularExpression("position=\"[^\"]*\""));
+            if (seenRules.contains(sig))
+                continue;
+            seenRules.insert(sig);
+            ++rpos;
+            out += block;
         }
         out += "        <RuleSetOptions/>\n";
         out += "      </Policy>\n";

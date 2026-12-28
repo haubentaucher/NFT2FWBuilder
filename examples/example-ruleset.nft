@@ -27,6 +27,13 @@ table inet filter {
         ct state established,related accept
         ip saddr 192.168.10.100-192.168.10.200 tcp dport 993 jump MAILCHAIN
         tcp dport 443 jump Cid905090X395009.0 comment "multi-object rule"
+        # one fwbuilder rule with two destination objects, but one nft line
+        # per address (multi-object expansion): must merge into one rule
+        ip daddr 10.20.30.1 tcp dport 443 accept comment "cdn"
+        ip daddr 10.20.30.2 tcp dport 443 accept comment "cdn"
+        # exact duplicate line: must collapse into one rule
+        udp dport 5555 accept comment "exact dup"
+        udp dport 5555 accept comment "exact dup"
         # FORWARD copy of "http to fw"
         iifname "eth1" ip saddr 192.168.10.0/24 ip daddr 192.168.10.0/24 tcp dport 8080 accept comment "http to fw"
     }

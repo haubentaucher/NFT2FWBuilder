@@ -158,6 +158,27 @@ int main(int argc, char **argv)
         check(separateKept, "rules in a single chain are not merged");
     }
 
+    // address variants merge into one multi-object rule; exact duplicates
+    // collapse
+    {
+        int cdn = 0, dup = 0;
+        bool cdnMulti = false;
+        for (const NftRule &r : m.rules) {
+            if (r.comment == "cdn") {
+                ++cdn;
+                cdnMulti = r.dstAddrs.contains("10.20.30.1") &&
+                           r.dstAddrs.contains("10.20.30.2");
+            }
+            if (r.comment == "exact dup")
+                ++dup;
+        }
+        check(cdn == 1 && cdnMulti,
+              "address variants merged into one rule with both dsts (got " +
+                  QString::number(cdn) + ")");
+        check(dup == 1, "exact duplicate rule collapsed (got " +
+                  QString::number(dup) + ")");
+    }
+
     // fwbuilder branch chains must be resolved into plain rules
     {
         bool logResolved = false, cidResolved = false, orphanChainLeft = false,

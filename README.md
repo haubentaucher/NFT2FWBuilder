@@ -118,8 +118,10 @@ CI runs this on Debian 13 (container) and macOS 15 on every push.
   one rule and reconstructs the direction (Inbound/Outbound/Both) and the
   interface. For best results, import `ip a` output together with the
   ruleset: without interface addresses only exactly-identical copies are
-  merged. Merged rules carry a "merged from N chain copies" note in the
-  rule details.
+  merged. Rules that differ only in their addresses (multi-object expansion)
+  are merged into one multi-object rule, and rules that export identically
+  are deduplicated. Merged rules carry a "merged from N chain copies" note
+  in the rule details.
 * `ct state` matches are parsed and shown in the rule details but not yet
   exported to the fwbuilder rule
 * IPv6 (`ip6`, `inet` mixed families) is parsed but exported as IPv4 objects

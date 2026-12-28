@@ -257,6 +257,8 @@ static void resolveCompilerChains(Model &model)
     }
 }
 
+static void dedupeIdenticalRules(Model &model);
+
 // ---------------------------------------------------------------------------
 // Fold chain copies back into one fwbuilder rule
 //
@@ -427,9 +429,22 @@ static void mergeChainCopies(Model &model)
             out << merged[k].rule;
     model.rules = out;
 
-    // identical rules left over (e.g. two loopback rules that both collapsed
-    // to any-any) are one fwbuilder rule
-    auto sameRule = [](const NftRule &a, const NftRule &b) -> bool {
+    dedupeIdenticalRules(model);
+}
+
+// Remove rules that are identical in everything the exporter writes.
+// Direction is compared in its effective form: an unmerged rule with empty
+// direction is exported with the direction derived from its chain.
+static void dedupeIdenticalRules(Model &model)
+{
+    auto effDir = [](const NftRule &r) -> QString {
+        if (!r.direction.isEmpty())
+            return r.direction;
+        if (r.chain == "input") return "Inbound";
+        if (r.chain == "output") return "Outbound";
+        return "Both";
+    };
+    auto sameRule = [&](const NftRule &a, const NftRule &b) -> bool {
         return a.table == b.table && a.chain == b.chain && a.action == b.action &&
                a.jumpTarget == b.jumpTarget && a.log == b.log &&
                a.rejectWith == b.rejectWith && a.proto == b.proto &&
@@ -438,7 +453,7 @@ static void mergeChainCopies(Model &model)
                a.ctStates == b.ctStates && a.negSrc == b.negSrc &&
                a.negDst == b.negDst && a.srcAddrs == b.srcAddrs &&
                a.dstAddrs == b.dstAddrs && a.iifname == b.iifname &&
-               a.oifname == b.oifname && a.direction == b.direction &&
+               a.oifname == b.oifname && effDir(a) == effDir(b) &&
                a.comment == b.comment && a.markSet == b.markSet &&
                a.masquerade == b.masquerade;
     };
@@ -447,6 +462,101 @@ static void mergeChainCopies(Model &model)
             if (sameRule(model.rules[i], model.rules[j]))
                 model.rules.removeAt(j);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Merge rules that differ only in their addresses into one multi-object rule
+//
+// fwbuilder represents "same rule for several addresses" as ONE rule with
+// several objects in the Src/Dst element. The nft ruleset (and our Cid chain
+// expansion) often has one line per address instead. Merging is only
+// semantics-preserving if all rules agree on one address field:
+//   (A1,X) + (A2,X)  ->  ({A1,A2}, X)   ok
+//   (A,X1) + (A,X2)  ->  (A, {X1,X2})   ok
+//   (A,X) + (B,Y)    ->  would become ({A,B},{X,Y}) = NOT equivalent, skip
+static void mergeAddressVariants(Model &model)
+{
+    auto effDir = [](const NftRule &r) -> QString {
+        if (!r.direction.isEmpty())
+            return r.direction;
+        if (r.chain == "input") return "Inbound";
+        if (r.chain == "output") return "Outbound";
+        return "Both";
+    };
+    QMap<QString, QList<int>> groups;
+    for (int i = 0; i < model.rules.size(); ++i) {
+        const NftRule &r = model.rules[i];
+        if (r.action.isEmpty())
+            continue;
+        const QString key = QStringList{
+            r.table, r.chain, effDir(r), r.action, r.jumpTarget,
+            r.log ? "1" : "0", r.rejectWith, r.proto,
+            r.dports.join(","), r.sports.join(","), r.icmpType,
+            QString::number(r.markMatch), QString::number(r.markSet),
+            r.masquerade ? "1" : "0", r.snatTo, r.dnatTo,
+            r.ctStates.join(","), r.negSrc ? "!" : "", r.negDst ? "!" : "",
+            r.comment, r.iifname, r.oifname}.join("|");
+        groups[key].append(i);
+    }
+
+    QSet<int> consumed;
+    struct Merged { int at; NftRule rule; };
+    QList<Merged> merged;
+    for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+        const QList<int> &idx = it.value();
+        if (idx.size() < 2)
+            continue;
+        // all copies must agree on src or on dst
+        QStringList firstSrc = model.rules[idx[0]].srcAddrs;
+        QStringList firstDst = model.rules[idx[0]].dstAddrs;
+        bool srcAgree = true, dstAgree = true;
+        for (int i : idx) {
+            if (model.rules[i].srcAddrs != firstSrc) srcAgree = false;
+            if (model.rules[i].dstAddrs != firstDst) dstAgree = false;
+        }
+        if (!srcAgree && !dstAgree)
+            continue;                      // (A,X)+(B,Y) would change semantics
+        NftRule n = model.rules[idx.first()];
+        if (srcAgree) {
+            QStringList dst;
+            for (int i : idx)
+                for (const QString &a : model.rules[i].dstAddrs)
+                    if (!dst.contains(a))
+                        dst << a;
+            n.dstAddrs = dst;
+        } else {
+            QStringList src;
+            for (int i : idx)
+                for (const QString &a : model.rules[i].srcAddrs)
+                    if (!src.contains(a))
+                        src << a;
+            n.srcAddrs = src;
+        }
+        for (int i : idx)
+            consumed.insert(i);
+        merged.append({idx.first(), n});
+    }
+
+    if (merged.isEmpty())
+        return;
+    QList<NftRule> out;
+    QSet<int> inserted;
+    for (int i = 0; i < model.rules.size(); ++i) {
+        if (consumed.contains(i))
+            continue;
+        for (int k = 0; k < merged.size(); ++k)
+            if (merged[k].at == i && !inserted.contains(k)) {
+                out << merged[k].rule;
+                inserted.insert(k);
+            }
+        out << model.rules[i];
+    }
+    for (int k = 0; k < merged.size(); ++k)
+        if (!inserted.contains(k))
+            out << merged[k].rule;
+    model.rules = out;
+
+    dedupeIdenticalRules(model);
 }
 
 int NftParser::parse(const QString &text, Model &model, QStringList &errors)
@@ -579,6 +689,7 @@ int NftParser::parse(const QString &text, Model &model, QStringList &errors)
     resolveCompilerChains(model);
 
     mergeChainCopies(model);
+    mergeAddressVariants(model);
 
     // resolution can fold rules away (compiler chains), so report the real
     // number of rules in the model
