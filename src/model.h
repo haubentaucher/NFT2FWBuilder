@@ -32,6 +32,9 @@ struct NftRule
     QStringList sports;
     QString icmpType;
     QString iifname, oifname;
+    // Direction reconstructed from merged chain copies (fwbuilder compiler
+    // semantics). Empty -> derive from chain (input=Inbound, output=Outbound).
+    QString direction;          // "Inbound" / "Outbound" / "Both"
     int markMatch = -1;         // >=0: meta mark match
     bool log = false;
     QStringList ctStates;       // e.g. "established,related" (informational)

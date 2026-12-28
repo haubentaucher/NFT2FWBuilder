@@ -13,6 +13,13 @@ table inet filter {
         meta mark 42 accept comment "already marked traffic"
         tcp dport 993 jump RULE_42 comment "logged rule via branch chain"
         counter accept comment "final catch-all"
+        # fwbuilder compiler output for ONE policy rule "http to fw"
+        # (interface eth1, direction Both, src/dst 192.168.10.0/24):
+        # INPUT copy substitutes the firewall address (192.168.10.1)
+        # where the firewall is the endpoint.
+        iifname "eth1" ip saddr 192.168.10.0/24 ip daddr 192.168.10.1 tcp dport 8080 accept comment "http to fw"
+        udp dport 12345 accept comment "global rule"
+        udp dport 12346 accept comment "only input"
     }
     chain forward {
         ip saddr 192.168.10.0/24 ip daddr 10.20.30.0/24 accept
@@ -20,6 +27,8 @@ table inet filter {
         ct state established,related accept
         ip saddr 192.168.10.100-192.168.10.200 tcp dport 993 jump MAILCHAIN
         tcp dport 443 jump Cid905090X395009.0 comment "multi-object rule"
+        # FORWARD copy of "http to fw"
+        iifname "eth1" ip saddr 192.168.10.0/24 ip daddr 192.168.10.0/24 tcp dport 8080 accept comment "http to fw"
     }
     chain MAILCHAIN {
         ip daddr 212.82.101.24 accept
@@ -38,6 +47,11 @@ table inet filter {
     }
     chain output {
         accept
+        # OUTPUT copy of "http to fw": firewall address substituted in src
+        oifname "eth1" ip saddr 192.168.10.1 ip daddr 192.168.10.0/24 tcp dport 8080 accept comment "http to fw"
+        # OUTPUT copy of the global rule -> one fwbuilder rule, direction Both
+        udp dport 12345 accept comment "global rule"
+        udp dport 12346 accept comment "only output"
     }
     # fwbuilder's compiler emits hook chains in upper case (INPUT, FORWARD,
     # ...). They must be normalized into the standard chains. nft chain

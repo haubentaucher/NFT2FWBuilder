@@ -47,6 +47,45 @@ int main(int argc, char **argv)
 
     Model m;
     QStringList errors;
+
+    // "ip a" first: the chain-copy merge needs the firewall's own
+    // interface addresses to undo the compiler's substitutions
+    {
+        QFile ipa("examples/ip-a.txt");
+        if (!ipa.open(QIODevice::ReadOnly | QIODevice::Text))
+            qWarning() << "cannot open examples/ip-a.txt";
+        else {
+            const QString ipText = QString::fromUtf8(ipa.readAll());
+            const int nAddr = IpConfigParser().parseAddr(ipText, m, errors);
+            check(nAddr >= 5, "ip a addresses parsed");
+        }
+        QFile ipr("examples/ip-route.txt");
+        if (!ipr.open(QIODevice::ReadOnly | QIODevice::Text))
+            qWarning() << "cannot open examples/ip-route.txt";
+        else {
+            const QString rText = QString::fromUtf8(ipr.readAll());
+            const int nRoutes = IpConfigParser().parseRoutes(rText, m, errors);
+            check(nRoutes == 6, "ip route entries parsed");
+        }
+        bool eth1Addr = false, tunKind = false, loSec = false;
+        for (const IfaceInfo &i : m.ifaces) {
+            if (i.name == "eth1" && i.address == "192.168.10.1" &&
+                i.netmask == "255.255.255.0")
+                eth1Addr = true;
+            if (i.name == "tun0" && i.kind == "tunnel" && i.unnumbered)
+                tunKind = true;
+            if (i.name == "lo" && i.securityLevel == 100)
+                loSec = true;
+        }
+        check(eth1Addr, "eth1 address/netmask from ip a");
+        check(tunKind, "tun0 detected as tunnel (unnumbered)");
+        check(loSec, "loopback security level 100");
+        // deselect tun0: it must not be exported
+        for (IfaceInfo &i : m.ifaces)
+            if (i.name == "tun0")
+                i.selected = false;
+    }
+
     int n = NftParser().parse(text, m, errors);
     check(n > 0, "parsed at least one rule");
     check(m.rules.size() == n, "rule count matches");
@@ -83,41 +122,40 @@ int main(int argc, char **argv)
     check(lo, "interface lo detected");
     check(eth1, "interface eth1 detected");
 
-    // "ip a" and "ip route" import -------------------------------------------------
+
+    // fwbuilder chain copies must merge back into one rule
     {
-        QFile ipa("examples/ip-a.txt");
-        if (!ipa.open(QIODevice::ReadOnly | QIODevice::Text))
-            qWarning() << "cannot open examples/ip-a.txt";
-        else {
-            const QString ipText = QString::fromUtf8(ipa.readAll());
-            const int nAddr = IpConfigParser().parseAddr(ipText, m, errors);
-            check(nAddr >= 5, "ip a addresses parsed");
+        int httpCopies = 0, globalCopies = 0, onlyIn = 0, onlyOut = 0;
+        bool httpMerged = false, globalMerged = false, separateKept = false;
+        for (const NftRule &r : m.rules) {
+            if (r.comment == "http to fw") {
+                ++httpCopies;
+                httpMerged = r.direction == "Both" &&
+                             r.srcAddrs == QStringList{"192.168.10.0/24"} &&
+                             r.dstAddrs == QStringList{"192.168.10.0/24"} &&
+                             r.iifname == "eth1" &&
+                             r.dstAddrs.contains("192.168.10.1") == false;
+            }
+            if (r.comment == "global rule") {
+                ++globalCopies;
+                globalMerged = r.direction == "Both" &&
+                               r.srcAddrs.isEmpty() && r.dstAddrs.isEmpty();
+            }
+            if (r.comment == "only input" && r.direction.isEmpty())
+                ++onlyIn;
+            if (r.comment == "only output" && r.direction.isEmpty())
+                ++onlyOut;
         }
-        QFile ipr("examples/ip-route.txt");
-        if (!ipr.open(QIODevice::ReadOnly | QIODevice::Text))
-            qWarning() << "cannot open examples/ip-route.txt";
-        else {
-            const QString rText = QString::fromUtf8(ipr.readAll());
-            const int nRoutes = IpConfigParser().parseRoutes(rText, m, errors);
-            check(nRoutes == 6, "ip route entries parsed");
-        }
-        bool eth1Addr = false, tunKind = false, loSec = false;
-        for (const IfaceInfo &i : m.ifaces) {
-            if (i.name == "eth1" && i.address == "192.168.10.1" &&
-                i.netmask == "255.255.255.0")
-                eth1Addr = true;
-            if (i.name == "tun0" && i.kind == "tunnel" && i.unnumbered)
-                tunKind = true;
-            if (i.name == "lo" && i.securityLevel == 100)
-                loSec = true;
-        }
-        check(eth1Addr, "eth1 address/netmask from ip a");
-        check(tunKind, "tun0 detected as tunnel (unnumbered)");
-        check(loSec, "loopback security level 100");
-        // deselect tun0: it must not be exported
-        for (IfaceInfo &i : m.ifaces)
-            if (i.name == "tun0")
-                i.selected = false;
+        separateKept = onlyIn == 1 && onlyOut == 1;
+        check(httpCopies == 1,
+              "3 chain copies of 'http to fw' merged into 1 rule (got " +
+                  QString::number(httpCopies) + ")");
+        check(httpMerged, "merged rule reconstructed (fw addr dropped, net kept)");
+        check(globalCopies == 1,
+              "2 chain copies of 'global rule' merged into 1 (got " +
+                  QString::number(globalCopies) + ")");
+        check(globalMerged, "global merged rule is direction Both, any addresses");
+        check(separateKept, "rules in a single chain are not merged");
     }
 
     // fwbuilder branch chains must be resolved into plain rules

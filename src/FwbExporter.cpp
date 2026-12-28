@@ -421,9 +421,12 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
                 ruleComment += (ruleComment.isEmpty() ? QString() : " | ") +
                                QString("nft ct state: %1")
                                    .arg(r.ctStates.join(","));
-            const char *direction = "Both";
-            if (r.chain == "input") direction = "Inbound";
-            else if (r.chain == "output") direction = "Outbound";
+            QString direction = r.direction; // reconstructed by the parser
+            if (direction.isEmpty()) {
+                direction = "Both";
+                if (r.chain == "input") direction = "Inbound";
+                else if (r.chain == "output") direction = "Outbound";
+            }
             out += QString("        <PolicyRule id=\"%1\" action=\"%2\" "
                            "direction=\"%3\" disabled=\"False\" group=\"\" "
                            "log=\"%4\" position=\"%5\" comment=\"%6\">\n")

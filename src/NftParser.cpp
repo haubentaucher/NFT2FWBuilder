@@ -257,9 +257,200 @@ static void resolveCompilerChains(Model &model)
     }
 }
 
-int NftParser::parse(const QString &text, Model &model, QStringList &errors)
+// ---------------------------------------------------------------------------
+// Fold chain copies back into one fwbuilder rule
+//
+// fwbuilder's policy compiler turns ONE policy rule into several nft rules,
+// depending on direction, interface and whether the firewall itself is an
+// endpoint of the connection (see PolicyCompiler_nft: splitIfSrcMatchesFw /
+// splitIfDstMatchesFw, splitIfSrcFWNetwork / splitIfDstFWNetwork,
+// splitIfSrcAnyForShadowing / splitIfDstAnyForShadowing,
+// decideOnChainIfSrcFW / decideOnChainIfDstFW,
+// InterfacePolicyRulesWithOptimization):
+//   direction Inbound  -> INPUT (dst = firewall address) + FORWARD
+//   direction Outbound -> OUTPUT (src = firewall address) + FORWARD
+//   direction Both     -> INPUT + OUTPUT + FORWARD
+// An "Any" address is replaced by the firewall's own address in the chain
+// where the firewall is the endpoint. Interface rules carry iifname on the
+// inbound copies and oifname on the outbound copies.
+//
+// Reverse mapping: copies in different hook chains with identical signature
+// (verdict, service, comment) and a consistent interface are ONE fwbuilder
+// rule. Firewall addresses are compiler substitutions for "Any" and are
+// dropped from the merged rule; copies that match other addresses must agree
+// on them, otherwise the rules merely look alike and stay separate.
+static void mergeChainCopies(Model &model)
 {
-    int rules = 0;
+    if (model.rules.isEmpty())
+        return;
+
+    // The firewall's own interface addresses (from the "ip a" import).
+    QSet<QString> fwAddrs;
+    for (const IfaceInfo &f : model.ifaces) {
+        if (!f.address.isEmpty()) {
+            fwAddrs.insert(f.address);
+            fwAddrs.insert(f.address + "/32");
+        }
+    }
+
+    static const QSet<QString> hooks = {"input", "forward", "output"};
+
+    // interface a compiled copy matches (inbound copies: iifname,
+    // outbound copies: oifname, forward copies: either)
+    auto ifaceOf = [](const NftRule &r) -> QString {
+        if (r.chain == "input")
+            return r.iifname;
+        if (r.chain == "output")
+            return r.oifname;
+        return r.iifname.isEmpty() ? r.oifname : r.iifname;
+    };
+
+    auto isCandidate = [&](const NftRule &r) -> bool {
+        if (!hooks.contains(r.chain))
+            return false;
+        if (r.action != "accept" && r.action != "drop" && r.action != "reject" &&
+            r.action != "mark" && !(r.action == "jump" && !r.jumpTarget.isEmpty()))
+            return false;
+        // a forward copy matching different interfaces on both sides is not
+        // a simple per-interface expansion
+        if (!r.iifname.isEmpty() && !r.oifname.isEmpty() && r.iifname != r.oifname)
+            return false;
+        return true;
+    };
+
+    auto sigOf = [](const NftRule &r) -> QString {
+        return QStringList{r.table, r.action, r.jumpTarget, r.log ? "1" : "0",
+                            r.rejectWith, r.proto, r.dports.join(","),
+                            r.sports.join(","), r.icmpType,
+                            QString::number(r.markMatch), r.ctStates.join(","),
+                            r.negSrc ? "!" : "", r.negDst ? "!" : "",
+                            r.comment}
+            .join("|");
+    };
+
+    // group: signature + interface -> rule indexes, in model order
+    QMap<QString, QMap<QString, QList<int>>> groups;
+    for (int i = 0; i < model.rules.size(); ++i) {
+        const NftRule &r = model.rules[i];
+        if (!isCandidate(r))
+            continue;
+        groups[sigOf(r)][ifaceOf(r)].append(i);
+    }
+
+    QSet<int> consumed;
+    struct Merged { int at; NftRule rule; };
+    QList<Merged> merged;
+
+    for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+        for (auto git = it.value().constBegin(); git != it.value().constEnd(); ++git) {
+            const QList<int> &idx = git.value();
+            if (idx.size() < 2)
+                continue;
+            // require copies in at least two different hook chains
+            QSet<QString> chains;
+            for (int i : idx)
+                chains.insert(model.rules[i].chain);
+            if (chains.size() < 2)
+                continue;
+
+            // Addresses: copies that only match the firewall's own address
+            // carry the compiler's substitution for "Any". All other copies
+            // must agree on the addresses per field; if they do not, these
+            // are different rules that merely look alike - do not merge.
+            QStringList src, dst;
+            bool consistent = true;
+            auto collect = [&](const QList<int> &idx, bool srcField,
+                               QStringList *acc) {
+                for (int i : idx) {
+                    const NftRule &c = model.rules[i];
+                    const QStringList &in = srcField ? c.srcAddrs : c.dstAddrs;
+                    QStringList others;
+                    for (const QString &a : in)
+                        if (!fwAddrs.contains(a) && !others.contains(a))
+                            others << a;
+                    if (others.isEmpty())
+                        continue;              // "Any" substitution
+                    if (acc->isEmpty())
+                        *acc = others;
+                    else if (*acc != others)
+                        consistent = false;
+                }
+            };
+            collect(idx, true, &src);
+            collect(idx, false, &dst);
+            if (!consistent)
+                continue;                      // not copies of one rule
+            for (int i : idx)
+                consumed.insert(i);
+
+            NftRule n = model.rules[idx.first()];
+            n.srcAddrs = src;
+            n.dstAddrs = dst;
+
+            // one fwbuilder rule: direction from the chains the compiler
+            // chose, interface from the copies
+            const bool hasIn = chains.contains("input");
+            const bool hasOut = chains.contains("output");
+            n.direction = (hasIn && hasOut) ? "Both"
+                         : hasIn            ? "Inbound"
+                                           : "Outbound";
+            n.chain = hasIn ? "input" : "output";
+            const QString iface = git.key();
+            n.iifname = iface;
+            n.oifname.clear();
+            n.unknownTokens << QString("merged from %1 chain copies (%2)")
+                                  .arg(idx.size())
+                                  .arg(QStringList(chains.values()).join(","));
+            merged.append({idx.first(), n});
+        }
+    }
+
+    if (merged.isEmpty())
+        return;
+
+    QList<NftRule> out;
+    QSet<int> inserted;
+    for (int i = 0; i < model.rules.size(); ++i) {
+        if (consumed.contains(i))
+            continue;
+        for (int k = 0; k < merged.size(); ++k) {
+            if (merged[k].at == i && !inserted.contains(k)) {
+                out << merged[k].rule;
+                inserted.insert(k);
+            }
+        }
+        out << model.rules[i];
+    }
+    // merged groups whose first copy came last keep their order
+    for (int k = 0; k < merged.size(); ++k)
+        if (!inserted.contains(k))
+            out << merged[k].rule;
+    model.rules = out;
+
+    // identical rules left over (e.g. two loopback rules that both collapsed
+    // to any-any) are one fwbuilder rule
+    auto sameRule = [](const NftRule &a, const NftRule &b) -> bool {
+        return a.table == b.table && a.chain == b.chain && a.action == b.action &&
+               a.jumpTarget == b.jumpTarget && a.log == b.log &&
+               a.rejectWith == b.rejectWith && a.proto == b.proto &&
+               a.dports == b.dports && a.sports == b.sports &&
+               a.icmpType == b.icmpType && a.markMatch == b.markMatch &&
+               a.ctStates == b.ctStates && a.negSrc == b.negSrc &&
+               a.negDst == b.negDst && a.srcAddrs == b.srcAddrs &&
+               a.dstAddrs == b.dstAddrs && a.iifname == b.iifname &&
+               a.oifname == b.oifname && a.direction == b.direction &&
+               a.comment == b.comment && a.markSet == b.markSet &&
+               a.masquerade == b.masquerade;
+    };
+    for (int i = 0; i < model.rules.size(); ++i) {
+        for (int j = model.rules.size() - 1; j > i; --j)
+            if (sameRule(model.rules[i], model.rules[j]))
+                model.rules.removeAt(j);
+    }
+}
+
+int NftParser::parse(const QString &text, Model &model, QStringList &errors)
+{    int rules = 0;
     QString curTable, curChain;
     int pos = 0;
 
@@ -386,6 +577,8 @@ int NftParser::parse(const QString &text, Model &model, QStringList &errors)
     }
 
     resolveCompilerChains(model);
+
+    mergeChainCopies(model);
 
     // resolution can fold rules away (compiler chains), so report the real
     // number of rules in the model

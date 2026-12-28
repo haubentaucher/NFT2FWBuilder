@@ -208,8 +208,10 @@ void MainWindow::openImport()
     m_model = Model();
     m_model.fwName = QFileInfo(m_rulesetPath).completeBaseName();
     QStringList errors;
-    int n = NftParser().parse(text, m_model, errors);
 
+    // "ip a" first: the chain-copy merge inside the parser undoes the
+    // fwbuilder compiler's address substitutions and needs the firewall's
+    // own interface addresses.
     int ifacesWithAddr = 0;
     if (!m_ipAPath.isEmpty()) {
         QString ipText;
@@ -219,6 +221,8 @@ void MainWindow::openImport()
         ifacesWithAddr = IpConfigParser().parseAddr(ipText, m_model, ipErrors);
         errors += ipErrors;
     }
+    int n = NftParser().parse(text, m_model, errors);
+
     int routeCount = 0;
     if (!m_ipRoutePath.isEmpty()) {
         QString rText;
@@ -312,6 +316,8 @@ void MainWindow::updateSelectedDetail()
     t += tr("Raw:    %1\n").arg(r.raw);
     t += tr("Table:  %1   Chain: %2\n").arg(r.table, r.chain);
     t += tr("Action: %1\n").arg(r.action);
+    if (!r.direction.isEmpty())
+        t += tr("Direction: %1 (reconstructed from chain copies)\n").arg(r.direction);
     if (!r.srcAddrs.isEmpty()) t += tr("Src:    %1%2\n").arg(r.negSrc ? "!" : "").arg(r.srcAddrs.join(", "));
     if (!r.dstAddrs.isEmpty()) t += tr("Dst:    %1%2\n").arg(r.negDst ? "!" : "").arg(r.dstAddrs.join(", "));
     if (!r.proto.isEmpty())    t += tr("Proto:  %1\n").arg(r.proto);

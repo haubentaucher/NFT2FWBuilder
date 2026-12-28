@@ -108,6 +108,15 @@ CI runs this on Debian 13 (container) and macOS 15 on every push.
   `Out_RULE_*`) become rules with logging, `Cid*` object-expansion chains are
   inlined into multi-object rules, leftover dead compiler chains are dropped,
   and upper-case hook chains (`INPUT`, `FORWARD`, ...) are normalized
+* one fwbuilder policy rule appears in the compiled ruleset as several nft
+  rules (INPUT / FORWARD / OUTPUT, depending on direction, interface and
+  whether the firewall itself is an endpoint; "Any" addresses are replaced
+  by the firewall's own address). The importer folds these copies back into
+  one rule and reconstructs the direction (Inbound/Outbound/Both) and the
+  interface. For best results, import `ip a` output together with the
+  ruleset: without interface addresses only exactly-identical copies are
+  merged. Merged rules carry a "merged from N chain copies" note in the
+  rule details.
 * `ct state` matches are parsed and shown in the rule details but not yet
   exported to the fwbuilder rule
 * IPv6 (`ip6`, `inet` mixed families) is parsed but exported as IPv4 objects
