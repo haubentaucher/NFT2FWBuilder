@@ -67,8 +67,10 @@ QString FwbExporter::exportFwb(const Model &model, const QString &fwNameOverride
 
 void FwbExporter::writeLibrary(QString &out, const Model &m) const
 {
-    out += "  <Library id=\"syslib000\" name=\"Standard\" comment=\"\" "
-           "color=\"#d2e0ef\" ro=\"True\">\n";
+    // attributes match the fork's objects_init.xml.in so the merge into a
+    // session tree finds no differing object (cmp) and asks no questions
+    out += "  <Library id=\"syslib000\" name=\"Standard\" "
+           "comment=\"Standard objects\" color=\"#d4f8ff\" ro=\"True\">\n";
     // The Any* objects must sit directly under Library and must match the
     // fork's standard library (src/res/objects_init.xml.in): sysid0 is
     // AnyNetwork there, not IPv4 - otherwise fwbuilder shows a conflict
