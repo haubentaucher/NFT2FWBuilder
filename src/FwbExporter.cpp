@@ -69,25 +69,29 @@ void FwbExporter::writeLibrary(QString &out, const Model &m) const
 {
     out += "  <Library id=\"syslib000\" name=\"Standard\" comment=\"\" "
            "color=\"#d2e0ef\" ro=\"True\">\n";
+    // The Any* objects must sit directly under Library and must match the
+    // fork's standard library (src/res/objects_init.xml.in): sysid0 is
+    // AnyNetwork there, not IPv4 - otherwise fwbuilder shows a conflict
+    // dialog for "Any" when the file is opened in a session that already
+    // has the standard library loaded.
+    out += "    <AnyNetwork id=\"sysid0\" name=\"Any\" comment=\"Any Network\" "
+           "ro=\"False\" address=\"0.0.0.0\" netmask=\"0.0.0.0\"/>\n";
+    out += "    <AnyIPService id=\"sysid1\" name=\"Any\" comment=\"Any IP Service\" "
+           "ro=\"False\" protocol_num=\"0\"/>\n";
+    out += "    <AnyInterval id=\"sysid2\" name=\"Any\" comment=\"Any Interval\" "
+           "ro=\"False\" days_of_week=\"0,1,2,3,4,5,6\" "
+           "from_day=\"-1\" from_hour=\"-1\" from_minute=\"-1\" "
+           "from_month=\"-1\" from_weekday=\"-1\" from_year=\"-1\" "
+           "to_day=\"-1\" to_hour=\"-1\" to_minute=\"-1\" to_month=\"-1\" "
+           "to_weekday=\"-1\" to_year=\"-1\"/>\n";
     out += "    <ObjectGroup id=\"stdid01\" name=\"Objects\" comment=\"\" ro=\"True\">\n";
     out += "      <ObjectGroup id=\"stdid02\" name=\"Groups\" comment=\"\" ro=\"True\"/>\n";
     out += "      <ObjectGroup id=\"stdid03\" name=\"Hosts\" comment=\"\" ro=\"True\"/>\n";
     out += "      <ObjectGroup id=\"stdid04\" name=\"Networks\" comment=\"\" ro=\"True\"/>\n";
     out += "      <ObjectGroup id=\"stdid05\" name=\"Address Ranges\" comment=\"\" ro=\"True\"/>\n";
-    out += "      <IPv4 id=\"sysid0\" name=\"Any\" comment=\"Any IP Address\" "
-           "ro=\"True\" address=\"0.0.0.0\" netmask=\"0.0.0.0\"/>\n";
     out += "    </ObjectGroup>\n";
-    out += "    <ServiceGroup id=\"stdid14\" name=\"Services\" comment=\"\" ro=\"True\">\n";
-    out += "      <IPService id=\"sysid1\" name=\"Any\" comment=\"Any IP Service\" "
-           "ro=\"True\" protocol_num=\"0\"/>\n";
-    out += "    </ServiceGroup>\n";
-    out += "    <IntervalGroup id=\"stdid20\" name=\"Time\" comment=\"\" ro=\"True\">\n";
-    out += "      <Interval id=\"sysid2\" name=\"Any\" comment=\"Any Interval\" "
-           "ro=\"True\" from_day=\"-1\" from_hour=\"-1\" from_minute=\"-1\" "
-           "from_month=\"-1\" from_weekday=\"-1\" from_year=\"-1\" "
-           "to_day=\"-1\" to_hour=\"-1\" to_minute=\"-1\" to_month=\"-1\" "
-           "to_weekday=\"-1\" to_year=\"-1\"/>\n";
-    out += "    </IntervalGroup>\n";
+    out += "    <ServiceGroup id=\"stdid14\" name=\"Services\" comment=\"\" ro=\"True\"/>\n";
+    out += "    <IntervalGroup id=\"stdid20\" name=\"Time\" comment=\"\" ro=\"True\"/>\n";
     out += "  </Library>\n";
 
     out += QString("  <Library id=\"%1\" name=\"User\" comment=\"Imported by "

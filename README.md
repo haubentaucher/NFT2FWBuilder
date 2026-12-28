@@ -43,7 +43,10 @@ issue to open the matching editor (interface or object), fix it, then export.
 * Issues tab, interface editor and object editor for missing information
 * Exports a `.fwb` file (`FWObjectDatabase` version 24) containing the
   Standard library stubs, the imported objects and services, and one
-  `nftables`-platform firewall object
+  `nftables`-platform firewall object. The standard objects (`sysid0`
+  `AnyNetwork`, `sysid1` `AnyIPService`, `sysid2` `AnyInterval`) match the
+  fork's `objects_init.xml` exactly, so opening the file in a session that
+  already has the standard library loaded does not raise conflict dialogs
 
 ## Building
 
