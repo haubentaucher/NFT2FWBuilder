@@ -86,14 +86,11 @@ void FwbExporter::writeLibrary(QString &out, const Model &m) const
            "from_month=\"-1\" from_weekday=\"-1\" from_year=\"-1\" "
            "to_day=\"-1\" to_hour=\"-1\" to_minute=\"-1\" to_month=\"-1\" "
            "to_weekday=\"-1\" to_year=\"-1\"/>\n";
-    out += "    <ObjectGroup id=\"stdid01\" name=\"Objects\" comment=\"\" ro=\"True\">\n";
-    out += "      <ObjectGroup id=\"stdid02\" name=\"Groups\" comment=\"\" ro=\"True\"/>\n";
-    out += "      <ObjectGroup id=\"stdid03\" name=\"Hosts\" comment=\"\" ro=\"True\"/>\n";
-    out += "      <ObjectGroup id=\"stdid04\" name=\"Networks\" comment=\"\" ro=\"True\"/>\n";
-    out += "      <ObjectGroup id=\"stdid05\" name=\"Address Ranges\" comment=\"\" ro=\"True\"/>\n";
-    out += "    </ObjectGroup>\n";
-    out += "    <ServiceGroup id=\"stdid14\" name=\"Services\" comment=\"\" ro=\"True\"/>\n";
-    out += "    <IntervalGroup id=\"stdid20\" name=\"Time\" comment=\"\" ro=\"True\"/>\n";
+    // No placeholder groups: the fork's standard library uses the stdid* IDs
+    // for different objects (stdid20 = UserServices, stdid11 = Time, ...),
+    // and the merge asks the user per same-ID object that differs (cmp).
+    // The session tree already has the full standard structure; only the
+    // Any* objects need to be present here.
     out += "  </Library>\n";
 
     out += QString("  <Library id=\"%1\" name=\"User\" comment=\"Imported by "

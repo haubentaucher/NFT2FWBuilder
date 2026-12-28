@@ -196,6 +196,8 @@ int main(int argc, char **argv)
     check(xml.contains("<FWObjectDatabase"), "export has FWObjectDatabase root");
     check(xml.contains("<AnyNetwork id=\"sysid0\""),
           "standard 'Any' is AnyNetwork, matching the fork's standard library");
+    check(!xml.contains("stdid"),
+          "no stdid* placeholder groups (they collide with the fork's standard IDs)");
     check(xml.contains("platform=\"nftables\""), "firewall platform nftables");
     check(xml.contains("name=\"Mangle\""), "mangle ruleset exported");
     check(xml.contains("tagcode=\"42\"") || xml.contains("name=\"mark 42\""),
