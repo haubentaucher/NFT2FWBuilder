@@ -177,6 +177,7 @@ QString Model::findOrCreateIPv4(const QString &addr, const QString &netmask,
             const QString inside = specialIPv4Contains(addr);
             if (!inside.isEmpty())
                 o.name = addr + " (" + inside + ")";  // host inside a special block
+        }
     } else {
         o.type = FwObject::Network;
         o.name = addr + "/" + netmask;
