@@ -259,6 +259,15 @@ int main(int argc, char **argv)
           "default route written as 0.0.0.0/0 parsed");
     check(xml.contains("<RDst neg=\"False\">\n            <ObjectRef ref=\"sysid0\"/>"),
           "0.0.0.0/0 route exported with Any (sysid0) as destination");
+    check(xml.contains("<Network ") && xml.contains("name=\"192.168.10.0/24\"") &&
+          xml.contains("address=\"192.168.10.0\" netmask=\"255.255.255.0\""),
+          "subnets exported as <Network> with CIDR name (192.168.10.0/24)");
+    check(!QRegularExpression("<IPv4 [^>]*netmask=\"(?!255\\.255\\.255\\.255\\\")")
+              .match(xml).hasMatch(),
+          "no subnet serialized as <IPv4> (hosts are always /32)");
+    check(QRegularExpression("<IPv4 [^>]*name=\"203\\.0\\.113\\.7 \\(TEST-NET-3\\)\"")
+              .match(xml).hasMatch(),
+          "hosts stay <IPv4> (203.0.113.7 as TEST-NET-3 host)");
 
     // critical: every referenced id must be defined in the document
     {

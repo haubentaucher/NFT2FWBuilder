@@ -58,18 +58,26 @@ static QString portName(int port)
     return names.value(port);
 }
 
+// dotted netmask -> prefix length ("255.255.255.0" -> 24); -1 if invalid
+static int netmaskToBits(const QString &netmask)
+{
+    int bits = 0;
+    bool ok = true;
+    for (const QString &o : netmask.split('.')) {
+        int v = o.toInt(&ok);
+        if (!ok) return -1;
+        bits += __builtin_popcount(v);
+    }
+    return bits;
+}
+
 // Special-use IPv4 addresses/blocks, cf.
 // https://en.wikipedia.org/wiki/IPv4#Special-use_addresses
 static QString specialIPv4Name(const QString &addr, const QString &netmask)
 {
     // dotted netmask -> prefix length
-    int bits = 0;
-    bool ok = true;
-    for (const QString &o : netmask.split('.')) {
-        int v = o.toInt(&ok);
-        if (!ok) return QString();
-        bits += __builtin_popcount(v);
-    }
+    int bits = netmaskToBits(netmask);
+    if (bits < 0) return QString();
     static const QVector<QPair<QString, int>> blocks = {
         {"0.0.0.0", 8}, {"10.0.0.0", 8}, {"100.64.0.0", 10},
         {"127.0.0.0", 8}, {"169.254.0.0", 16}, {"172.16.0.0", 12},
@@ -150,10 +158,11 @@ static QString specialIPv4Contains(const QString &hostAddr)
 QString Model::findOrCreateIPv4(const QString &addr, const QString &netmask,
                                 const QString &setName)
 {
-    // dedup by address (either a "set:" placeholder or a real CIDR)
+    // dedup by address AND netmask: a host 192.168.5.0 and the network
+    // 192.168.5.0/24 share the address but are different objects
     for (const FwObject &o : qAsConst(objects)) {
         if ((o.type == FwObject::IPv4 || o.type == FwObject::Network) &&
-            o.address == addr)
+            o.address == addr && o.netmask == netmask)
             return o.id;
     }
     FwObject o;
@@ -180,7 +189,10 @@ QString Model::findOrCreateIPv4(const QString &addr, const QString &netmask,
         }
     } else {
         o.type = FwObject::Network;
-        o.name = addr + "/" + netmask;
+        // CIDR name, e.g. "192.168.5.0/24" (not the dotted netmask)
+        const int bits = netmaskToBits(netmask);
+        o.name = bits >= 0 ? addr + "/" + QString::number(bits)
+                           : addr + "/" + netmask;
         // dotted netmask to prefix for the special-use lookup
         const QString special = specialIPv4Name(addr, netmask);
         if (!special.isEmpty())

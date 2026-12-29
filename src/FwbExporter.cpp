@@ -105,10 +105,22 @@ void FwbExporter::writeObjects(QString &out, const Model &m) const
 {
     out += "    <ObjectGroup id=\"user-obj-0001\" name=\"Objects\" comment=\"\" ro=\"False\">\n";
     out += "      <ObjectGroup id=\"user-obj-0002\" name=\"Groups\" comment=\"\" ro=\"False\"/>\n";
-    out += "      <ObjectGroup id=\"user-obj-0003\" name=\"Hosts\" comment=\"\" ro=\"False\"/>\n";
+    // hosts (IPv4, /32) go to the "Hosts" group, subnets (Network) to the
+    // "Networks" group - and must be serialized as <IPv4>/<Network>
+    // respectively, otherwise the GUI files subnets under the hosts
+    out += "      <ObjectGroup id=\"user-obj-0003\" name=\"Hosts\" comment=\"\" ro=\"False\">\n";
+    for (const FwObject &o : m.objects) {
+        if (o.type != FwObject::IPv4)
+            continue;
+        out += QString("        <IPv4 id=\"%1\" name=\"%2\" comment=\"%3\" ro=\"False\" "
+                       "address=\"%4\" netmask=\"%5\"/>\n")
+                   .arg(o.id, esc(o.name), esc(o.hint), o.address,
+                        o.netmask.isEmpty() ? "255.255.255.255" : o.netmask);
+    }
+    out += "      </ObjectGroup>\n";
     out += "      <ObjectGroup id=\"user-obj-0004\" name=\"Networks\" comment=\"\" ro=\"False\">\n";
     for (const FwObject &o : m.objects) {
-        if (o.type != FwObject::IPv4 && o.type != FwObject::Network)
+        if (o.type != FwObject::Network)
             continue;
         // unresolved placeholders keep an invalid marker in o.address;
         // never write that into the XML
@@ -118,7 +130,7 @@ void FwbExporter::writeObjects(QString &out, const Model &m) const
             addr = "0.0.0.0";
             cmt = QString("UNRESOLVED nft set '%1' - complete this object!").arg(o.name);
         }
-        out += QString("        <IPv4 id=\"%1\" name=\"%2\" comment=\"%3\" ro=\"False\" "
+        out += QString("        <Network id=\"%1\" name=\"%2\" comment=\"%3\" ro=\"False\" "
                        "address=\"%4\" netmask=\"%5\"/>\n")
                    .arg(o.id, esc(o.name), esc(cmt), addr,
                         o.netmask.isEmpty() ? "255.255.255.255" : o.netmask);
