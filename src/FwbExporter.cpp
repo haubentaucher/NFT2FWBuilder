@@ -250,7 +250,9 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
                 a = b = p.toInt();
             }
             s += QString("          <ServiceRef ref=\"%1\"/>\n")
-                     .arg(mm.findOrCreateTCP(r.proto, a, b, 0, 0));
+                     // unspecified source port range: 0-65535 (0-0 is rejected
+                     // by the fwbuilder compiler)
+                     .arg(mm.findOrCreateTCP(r.proto, a, b, 0, 65535));
         }
         return s;
     }
@@ -264,7 +266,7 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
                 a = b = p.toInt();
             }
             s += QString("          <ServiceRef ref=\"%1\"/>\n")
-                     .arg(mm.findOrCreateTCP(r.proto, 0, 0, a, b));
+                     .arg(mm.findOrCreateTCP(r.proto, 0, 65535, a, b));
         }
         return s;
     }
@@ -284,9 +286,9 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
         return QString("          <ServiceRef ref=\"%1\"/>\n")
                    .arg(mm.findOrCreateICMP(t));
     }
-    // proto without ports: create 0-0 service of that protocol
+    // proto without ports: create "all ports" service (0-65535) of that protocol
     s += QString("          <ServiceRef ref=\"%1\"/>\n")
-             .arg(mm.findOrCreateTCP(r.proto, 0, 0, 0, 0));
+             .arg(mm.findOrCreateTCP(r.proto, 0, 65535, 0, 65535));
     return s;
 }
 
@@ -453,13 +455,15 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
             block += srvRefs(m, r);
             block += "          </Srv>\n";
             block += "          <Itf neg=\"False\">\n";
-            if (!r.iifname.isEmpty() || !r.oifname.isEmpty()) {
-                const QString refId = ifaceId(r.iifname.isEmpty() ? r.oifname
-                                                                  : r.iifname);
-                if (!refId.isEmpty())
-                    block += QString("            <ObjectRef ref=\"%1\"/>\n").arg(refId);
-                // not selected / unknown: leave Itf empty (= any interface)
-            }
+            QString itfRef;
+            if (!r.iifname.isEmpty() || !r.oifname.isEmpty())
+                itfRef = ifaceId(r.iifname.isEmpty() ? r.oifname : r.iifname);
+            // unknown/unset interface: reference AnyNetwork (sysid0), the same
+            // way the fwbuilder GUI encodes "Any" in the Interface column.
+            // An empty <Itf/> element segfaults the nftables compiler.
+            if (itfRef.isEmpty())
+                itfRef = "sysid0";
+            block += QString("            <ObjectRef ref=\"%1\"/>\n").arg(itfRef);
             block += "          </Itf>\n";
             block += "          <When neg=\"False\">\n";
             block += "            <IntervalRef ref=\"sysid2\"/>\n";
@@ -554,7 +558,7 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
             QString p = r.action == "dnat" ? r.dnatTo : r.snatTo;
             int port = p.section(':', 1).section('-', 0, 0).toInt();
             QString id = const_cast<Model&>(m).findOrCreateTCP(
-                r.proto.isEmpty() ? "tcp" : r.proto, port, port, 0, 0);
+                r.proto.isEmpty() ? "tcp" : r.proto, port, port, 0, 65535);
             out += QString("            <ServiceRef ref=\"%1\"/>\n").arg(id);
         } else {
             out += "            <ServiceRef ref=\"sysid1\"/>\n";
