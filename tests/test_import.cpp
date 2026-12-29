@@ -235,6 +235,16 @@ int main(int argc, char **argv)
           "default route exported with original line as comment");
     check(!xml.contains("10.99.0.2"), "deselected interface tun0 not exported");
     check(xml.contains("<RItf neg=\"False\">"), "routing rule interface element");
+    check(xml.contains("<ObjectRef ref=\"sysid0\"/>\n          </Itf>") ||
+          !xml.contains("<Itf neg=\"False\"/>"),
+          "policy Itf never empty: 'Any' is a sysid0 reference (GUI-style)");
+    check(xml.contains("name=\"tcp ssh\""), "dport 22 service named by IANA port (tcp ssh)");
+    check(xml.contains("name=\"tcp https\""), "dport 443 service named tcp https");
+    check(xml.contains("name=\"udp domain\""), "udp dport 53 service named udp domain");
+    check(xml.contains("src_range_start=\"0\" src_range_end=\"0\""),
+          "unspecified source port range stays 0-0 for dport rules");
+    check(xml.contains("(TEST-NET-3)"),
+          "special-use IPv4 hosts are named per the IPv4 special-use list (203.0.113.x -> TEST-NET-3)");
 
     // critical: every referenced id must be defined in the document
     {

@@ -250,9 +250,9 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
                 a = b = p.toInt();
             }
             s += QString("          <ServiceRef ref=\"%1\"/>\n")
-                     // unspecified source port range: 0-65535 (0-0 is rejected
-                     // by the fwbuilder compiler)
-                     .arg(mm.findOrCreateTCP(r.proto, a, b, 0, 65535));
+                     // dport rule: source port range stays 0-0 (unspecified);
+                     // service is named after the destination port
+                     .arg(mm.findOrCreateTCP(r.proto, a, b, 0, 0));
         }
         return s;
     }
@@ -266,7 +266,8 @@ QString FwbExporter::srvRefs(const Model &m, const NftRule &r) const
                 a = b = p.toInt();
             }
             s += QString("          <ServiceRef ref=\"%1\"/>\n")
-                     .arg(mm.findOrCreateTCP(r.proto, 0, 65535, a, b));
+                     // sport rule: destination port range stays 0-0
+                     .arg(mm.findOrCreateTCP(r.proto, 0, 0, a, b));
         }
         return s;
     }
@@ -558,7 +559,7 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
             QString p = r.action == "dnat" ? r.dnatTo : r.snatTo;
             int port = p.section(':', 1).section('-', 0, 0).toInt();
             QString id = const_cast<Model&>(m).findOrCreateTCP(
-                r.proto.isEmpty() ? "tcp" : r.proto, port, port, 0, 65535);
+                r.proto.isEmpty() ? "tcp" : r.proto, port, port, 0, 0);
             out += QString("            <ServiceRef ref=\"%1\"/>\n").arg(id);
         } else {
             out += "            <ServiceRef ref=\"sysid1\"/>\n";
