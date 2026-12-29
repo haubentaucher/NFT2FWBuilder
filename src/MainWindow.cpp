@@ -252,9 +252,16 @@ void MainWindow::firewallProperties()
     hostOs->addItems({"linux", "linux24", "openwrt", "debian", "suse"});
     hostOs->setCurrentText(m_model.hostOs);
     QLineEdit *comment = new QLineEdit(m_model.fwComment, &d);
+    QCheckBox *groupCmt = new QCheckBox(
+        tr("Group rules with identical comments together (Policy/NAT)"), &d);
+    groupCmt->setChecked(m_model.groupRulesByComment);
+    groupCmt->setToolTip(tr("Stable sort by rule comment; uncommented rules "
+                             "stay at the end. Warning: reordering rules can "
+                             "change shadowing behavior."));
     form->addRow(tr("Firewall name:"), name);
     form->addRow(tr("Host OS:"), hostOs);
     form->addRow(tr("Comment:"), comment);
+    form->addRow(tr("Rule order:"), groupCmt);
     QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok |
                                                QDialogButtonBox::Cancel, &d);
     connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
@@ -264,6 +271,7 @@ void MainWindow::firewallProperties()
         m_model.fwName = name->text();
         m_model.hostOs = hostOs->currentText();
         m_model.fwComment = comment->text();
+        m_model.groupRulesByComment = groupCmt->isChecked();
         refreshIssues();
     }
 }

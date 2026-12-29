@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 QString FwbExporter::esc(const QString &s) const
 {
@@ -401,6 +402,31 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
     out += "    </Firewall>\n";
 }
 
+// Sort key for comment grouping: the comment as it appears in the exported
+// rule (including the "nft ct state: ..." suffix), so rules that differ only
+// in ct state are not grouped together.
+static QString ruleGroupKey(const NftRule &r)
+{
+    QString c = r.comment.trimmed();
+    if (!r.ctStates.isEmpty())
+        c += (c.isEmpty() ? QString() : QString(" | ")) +
+             QString("nft ct state: %1").arg(r.ctStates.join(","));
+    return c;
+}
+
+// Stable sort by comment; rules WITHOUT a comment stay at the end (in their
+// original order), so a catch-all rule is not moved to the front.
+static void sortByComment(QList<const NftRule *> &rules)
+{
+    std::stable_sort(rules.begin(), rules.end(),
+        [](const NftRule *a, const NftRule *b) {
+            const QString ka = ruleGroupKey(*a), kb = ruleGroupKey(*b);
+            if (ka.isEmpty()) return false;   // empty sorts last
+            if (kb.isEmpty()) return true;
+            return ka < kb;
+        });
+}
+
 void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsName,
                               const QString &table, bool topRuleSet) const
 {
@@ -430,6 +456,11 @@ void FwbExporter::writePolicy(QString &out, const Model &m, const QString &rsNam
     }
     if (sets.isEmpty())
         return;
+
+    // optionally group rules with identical comments next to each other
+    if (m.groupRulesByComment)
+        for (Ruleset &rs : sets)
+            sortByComment(rs.rules);
 
     int pos = 0;
     int rsNo = 0;
@@ -531,9 +562,14 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
     out += "      <NAT id=\"user-nat-0001\" name=\"NAT\" comment=\"\" ro=\"False\" "
            "ipv4_rule_set=\"False\" ipv6_rule_set=\"False\" top_rule_set=\"True\">\n";
     int pos = 0;
-    for (const NftRule &r : m.rules) {
-        if (r.table != "nat")
-            continue;
+    QList<const NftRule *> natRules;
+    for (const NftRule &r : m.rules)
+        if (r.table == "nat")
+            natRules.append(&r);
+    if (m.groupRulesByComment)
+        sortByComment(natRules);
+    for (const NftRule *rp : natRules) {
+        const NftRule &r = *rp;
         bool neg = false;
         out += QString("        <NATRule id=\"user-natrule-%1\" action=\"Translate\" "
                        "disabled=\"False\" "

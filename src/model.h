@@ -121,6 +121,9 @@ public:
     // available" at compile time
     QString hostOs = "openwrt";
     QString fwComment;
+    // stable-sort Policy/NAT rules so rules with the same comment end up
+    // adjacent in the exported .fwb (original order kept within a comment)
+    bool groupRulesByComment = true;
 
     QList<NftRule> rules;
     QList<FwObject> objects;

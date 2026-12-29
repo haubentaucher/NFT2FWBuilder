@@ -268,6 +268,19 @@ int main(int argc, char **argv)
     check(QRegularExpression("<IPv4 [^>]*name=\"203\\.0\\.113\\.7 \\(TEST-NET-3\\)\"")
               .match(xml).hasMatch(),
           "hosts stay <IPv4> (203.0.113.7 as TEST-NET-3 host)");
+    {
+        // rules with the same comment must end up adjacent (stable grouping)
+        QRegularExpression cmtRe("comment=\"same comment\"");
+        auto cit = cmtRe.globalMatch(xml);
+        QList<int> hits;
+        while (cit.hasNext()) hits << cit.next().capturedStart();
+        check(hits.size() == 2, "both 'same comment' rules exported");
+        if (hits.size() == 2) {
+            const QString between = xml.mid(hits[0], hits[1] - hits[0]);
+            check(between.count("</PolicyRule>") == 1,
+                  "rules with identical comment are adjacent (grouped)");
+        }
+    }
 
     // critical: every referenced id must be defined in the document
     {
