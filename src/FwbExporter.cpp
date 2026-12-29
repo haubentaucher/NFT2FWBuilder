@@ -564,8 +564,20 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
             out += "            <ServiceRef ref=\"sysid1\"/>\n";
         }
         out += "          </TSrv>\n";
-        out += "          <ItfInb neg=\"False\"/>\n";
-        out += "          <ItfOutb neg=\"False\"/>\n";
+        // GUI-style "Any": reference AnyNetwork (sysid0), never an empty
+        // element - empty interface elements segfault the nft compiler
+        QString inbRef = ifaceId(r.iifname);
+        QString outbRef = ifaceId(r.oifname);
+        if (inbRef.isEmpty())
+            inbRef = "sysid0";
+        if (outbRef.isEmpty())
+            outbRef = "sysid0";
+        out += QString("          <ItfInb neg=\"False\">\n"
+                       "            <ObjectRef ref=\"%1\"/>\n"
+                       "          </ItfInb>\n").arg(inbRef);
+        out += QString("          <ItfOutb neg=\"False\">\n"
+                       "            <ObjectRef ref=\"%1\"/>\n"
+                       "          </ItfOutb>\n").arg(outbRef);
         out += "          <NATRuleOptions/>\n";
         out += "        </NATRule>\n";
     }
@@ -604,9 +616,10 @@ void FwbExporter::writeRouting(QString &out, const Model &m) const
             out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(gtwRef);
         out += "          </RGtw>\n";
         out += "          <RItf neg=\"False\">\n";
-        const QString itfRef = ifaceId(r.dev);
-        if (!itfRef.isEmpty())
-            out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(itfRef);
+        QString itfRef = ifaceId(r.dev);
+        if (itfRef.isEmpty())
+            itfRef = "sysid0";   // "Any" like the GUI writes it, not an empty element
+        out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(itfRef);
         out += "          </RItf>\n";
         out += "          <RoutingRuleOptions/>\n";
         out += "        </RoutingRule>\n";
