@@ -209,6 +209,14 @@ QString FwbExporter::srcOrDstRefs(const Model &m, const QStringList &items,
             continue;
         }
         mask = cidrToNetmask(a, bare);
+        // the whole IPv4 space is "Any" (sysid0), however it is spelled:
+        // "0.0.0.0/0", "0.0.0.0/00", ... A bare "0.0.0.0" stays a /32 host,
+        // because in nft it matches only packets with that exact address
+        // (e.g. DHCP clients) and must not be widened to Any.
+        if (bare == "0.0.0.0" && mask == "0.0.0.0") {
+            s += "          <ObjectRef ref=\"sysid0\"/>\n";
+            continue;
+        }
         QString addr;
         if (mask.isEmpty()) {
             // not an IP literal: nft named set -> placeholder object
@@ -534,8 +542,12 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
         if (r.action == "snat" && !r.snatTo.isEmpty()) {
             QString bare, mask = cidrToNetmask(r.snatTo, bare);
             if (mask.isEmpty()) { bare = r.snatTo; mask = "255.255.255.255"; }
-            QString id = const_cast<Model&>(m).findOrCreateIPv4(bare, mask);
-            out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(id);
+            if (bare == "0.0.0.0" && mask == "0.0.0.0")
+                out += "            <ObjectRef ref=\"sysid0\"/>\n";  // snat to 0.0.0.0/0 = Any
+            else {
+                QString id = const_cast<Model&>(m).findOrCreateIPv4(bare, mask);
+                out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(id);
+            }
         } else if (r.action == "masquerade") {
             const QString refId = ifaceId(r.oifname);
             if (!refId.isEmpty())
@@ -550,8 +562,12 @@ void FwbExporter::writeNat(QString &out, const Model &m) const
         if (r.action == "dnat" && !r.dnatTo.isEmpty()) {
             QString bare, mask = cidrToNetmask(r.dnatTo, bare);
             if (mask.isEmpty()) { bare = r.dnatTo; mask = "255.255.255.255"; }
-            QString id = const_cast<Model&>(m).findOrCreateIPv4(bare, mask);
-            out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(id);
+            if (bare == "0.0.0.0" && mask == "0.0.0.0")
+                out += "            <ObjectRef ref=\"sysid0\"/>\n";  // dnat to 0.0.0.0/0 = Any
+            else {
+                QString id = const_cast<Model&>(m).findOrCreateIPv4(bare, mask);
+                out += QString("            <ObjectRef ref=\"%1\"/>\n").arg(id);
+            }
         } else {
             out += "            <ObjectRef ref=\"sysid0\"/>\n";
         }
@@ -603,7 +619,9 @@ void FwbExporter::writeRouting(QString &out, const Model &m) const
                 bare = r.dst;
                 mask = "255.255.255.255";
             }
-            dstRef = const_cast<Model &>(m).findOrCreateIPv4(bare, mask);
+            // "0.0.0.0/0" (how some systems print the default route) is Any too
+            if (!(bare == "0.0.0.0" && mask == "0.0.0.0"))
+                dstRef = const_cast<Model &>(m).findOrCreateIPv4(bare, mask);
         }
         QString gtwRef;
         if (!r.gateway.isEmpty())

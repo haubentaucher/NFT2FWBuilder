@@ -65,7 +65,7 @@ int main(int argc, char **argv)
         else {
             const QString rText = QString::fromUtf8(ipr.readAll());
             const int nRoutes = IpConfigParser().parseRoutes(rText, m, errors);
-            check(nRoutes == 6, "ip route entries parsed");
+            check(nRoutes == 7, "ip route entries parsed");
         }
         bool eth1Addr = false, tunKind = false, loSec = false;
         for (const IfaceInfo &i : m.ifaces) {
@@ -249,6 +249,16 @@ int main(int argc, char **argv)
           "unspecified source port range stays 0-0 for dport rules");
     check(xml.contains("(TEST-NET-3)"),
           "special-use IPv4 hosts are named per the IPv4 special-use list (203.0.113.x -> TEST-NET-3)");
+    check(xml.contains("<Src neg=\"False\">\n          <ObjectRef ref=\"sysid0\"/>"),
+          "ip saddr 0.0.0.0/0 exported as Any (sysid0), not as a literal address");
+    check(xml.contains("name=\"0.0.0.0 (This network)\""),
+          "bare ip saddr 0.0.0.0 stays a /32 host (DHCP), not widened to Any");
+    check(xml.count("address=\"0.0.0.0\" netmask=\"0.0.0.0\"") == 1,
+          "0.0.0.0/0 appears only as AnyNetwork itself; no literal 0.0.0.0/0 object");
+    check(xml.contains("comment=\"ip route: 0.0.0.0/0 via 198.51.100.1 dev eth1\""),
+          "default route written as 0.0.0.0/0 parsed");
+    check(xml.contains("<RDst neg=\"False\">\n            <ObjectRef ref=\"sysid0\"/>"),
+          "0.0.0.0/0 route exported with Any (sysid0) as destination");
 
     // critical: every referenced id must be defined in the document
     {

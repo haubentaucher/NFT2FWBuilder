@@ -95,7 +95,9 @@ int IpConfigParser::parseRoutes(const QString &text, Model &model,
             continue;
         RouteEntry r;
         r.raw = line;
-        if (first == "default") {
+        if (first == "default" || first == "0.0.0.0/0") {
+            // both spellings mean the default route; the exporter maps
+            // "default" to Any (sysid0) instead of a literal 0.0.0.0/0 object
             r.dst = "default";
         } else if (!first.contains('/')) {
             // "203.0.113.1 dev eth0" - host route
