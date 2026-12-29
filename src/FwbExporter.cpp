@@ -374,6 +374,9 @@ void FwbExporter::writeFirewall(QString &out, const Model &m) const
     out += "      </Management>\n";
     out += "      <FirewallOptions>\n";
     out += "        <Option name=\"accept_new_tcp_with_no_syn\">False</Option>\n";
+    // native nftables backend is always atomic; without this explicit option
+    // the driver aborts with "Native nftables requires atomic mode"
+    out += "        <Option name=\"use_nftables_atomic\">True</Option>\n";
     out += "      </FirewallOptions>\n";
     out += "    </Firewall>\n";
 }

@@ -116,7 +116,10 @@ class Model
 public:
     QString fwName = "imported-firewall";
     QString platform = "nftables";
-    QString hostOs = "linux";
+    // must be one of the fork's nftables supported_os (linux24, linux317,
+    // openwrt) - anything else fails with "Support module for <os> is not
+    // available" at compile time
+    QString hostOs = "openwrt";
     QString fwComment;
 
     QList<NftRule> rules;

@@ -220,6 +220,10 @@ int main(int argc, char **argv)
     check(!xml.contains("stdid"),
           "no stdid* placeholder groups (they collide with the fork's standard IDs)");
     check(xml.contains("platform=\"nftables\""), "firewall platform nftables");
+    check(xml.contains("host_OS=\"openwrt\""),
+          "host_OS is a supported_os of the nftables platform (linux24/linux317/openwrt)");
+    check(xml.contains("name=\"use_nftables_atomic\">True"),
+          "use_nftables_atomic=True (native nft driver is always atomic)");
     check(xml.contains("name=\"Mangle\""), "mangle ruleset exported");
     check(xml.contains("tagcode=\"42\"") || xml.contains("name=\"mark 42\""),
           "tag service for mark 42");
